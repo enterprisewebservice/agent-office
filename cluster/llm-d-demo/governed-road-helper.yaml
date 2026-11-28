@@ -23,18 +23,24 @@ data:
     say() { printf '\n%s%s%s\n' "$B" "$*" "$R"; }
     p() { [ -z "${FAST:-}" ] && sleep "$1" || true; }   # pacing for the narration; FAST=1 skips
     stream() {  # stream "<prompt>" <url> <model> <max_tokens> : shows the request, prints tokens as they arrive, then tokens/s
-      local t0 t1 n raw=/tmp/road-stream.$$
+      local t0 t1 n cpid raw=/tmp/road-stream.$$
       printf '   %sPOST%s      %s/chat/completions\n' "$D" "$R" "$2"
       printf '   %sheader%s    Authorization: Bearer %s... (the key minted for this run)\n' "$D" "$R" "${KEY:0:10}"
       printf '   %smodel%s     %s\n' "$D" "$R" "$3"
       printf '   %squestion%s  "%s"\n' "$D" "$R" "$1"
       printf '   %sanswer%s\n' "$D" "$R"
       t0=$(date +%s.%N)
-      curl -sk -N "$2/chat/completions" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
-        -d "{\"model\":\"$3\",\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}],\"max_tokens\":$4,\"stream\":true,\"stream_options\":{\"include_usage\":true},\"chat_template_kwargs\":{\"enable_thinking\":false}}" 2>/dev/null \
+      # The answer arrives on descriptor 3. Reading stops at the end of the answer (the usage chunk, or [DONE]):
+      # on Connectivity Link 1.4.3 the front door can keep a finished stream open for 30 more seconds, and waiting
+      # for the connection to close would count that idle time as slow generation (28 Nov 2026: 3 tokens/s shown, 49 real).
+      exec 3< <(curl -sk -N "$2/chat/completions" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+        -d "{\"model\":\"$3\",\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}],\"max_tokens\":$4,\"stream\":true,\"stream_options\":{\"include_usage\":true},\"chat_template_kwargs\":{\"enable_thinking\":false}}" 2>/dev/null)
+      cpid=${!:-}
+      sed -u -e '/^data: \[DONE\]/q' -e '/"choices":\[\]/q' <&3 \
         | tee "$raw" | sed -u -e 's/^data: //' | grep --line-buffered -v '^\[DONE\]' \
         | jq -rj --unbuffered '.choices[0].delta.content // empty'
       t1=$(date +%s.%N)
+      exec 3<&-; [ -n "$cpid" ] && kill "$cpid" 2>/dev/null
       n=$(grep -o '"completion_tokens":[0-9]*' "$raw" | tail -1 | cut -d: -f2); rm -f "$raw"
       printf '\n%s%s tokens in %.1f s, %.0f tokens/s%s\n' "$D" "${n:-?}" "$(awk -v a="$t1" -v b="$t0" 'BEGIN{print a-b}')" "$(awk -v n="${n:-0}" -v a="$t1" -v b="$t0" 'BEGIN{print (a-b>0)? n/(a-b) : 0}')" "$R"
     }
