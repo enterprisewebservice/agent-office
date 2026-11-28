@@ -15,6 +15,10 @@ metadata:
   namespace: llm-d-demo
   annotations:
     security.opendatahub.io/enable-auth: "true"
+    # Stop switch, the same one as on the two-node model. "true": the OpenShift AI controller
+    # removes the model's workload, route and scheduler (the GPU is released) and keeps this
+    # object. "false": the model runs. See README "Start and stop".
+    serving.kserve.io/stop: "false"
 spec:
   replicas: 1    # was 3; two cards went to the spanning model (llminferenceservice-deepseek.yaml)
   model:

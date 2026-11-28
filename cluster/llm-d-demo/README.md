@@ -45,6 +45,13 @@ Commit, push, and OpenShift GitOps applies it (application `agent-office-llm-d-d
 Change it in Git only: the application self-heals, so a change made on the cluster
 is put back to what Git says.
 
+The small model `qwen3-8b` carries the same switch in `llminferenceservice.yaml`
+since 28 Nov 2026. Before that it had been stopped on the cluster itself (15 Nov 2026),
+which Git did not show. Start the small model first: its 6 GB image sits on
+`18-c0-4d-87-74-43` only, and the two-node model then takes the two cards that are left.
+The two models need three cards together. They are free when no running pod has an
+`nvidia.com/gpu` limit on `18-c0-4d-87-74-43`, `d8-43-ae-5b-c9-9a` and `ec-0d-9a-2e-71-28`.
+
 Before a demo, start it the day before:
 
 - Two GPU nodes must have their card free (`oc describe node <node> | grep nvidia.com/gpu`).
