@@ -97,7 +97,7 @@ spec:
             ephemeral-storage: 80Gi
             nvidia.com/gpu: "1"
           requests:
-            cpu: "4"
+            cpu: "2"    # was "4" until 28 Nov 2026: the two nodes with a free card had 3.0 and 3.8 CPUs unreserved, so no pod could be placed. The limit stays 8.
             memory: 40Gi
             ephemeral-storage: 60Gi
             nvidia.com/gpu: "1"
@@ -163,7 +163,7 @@ spec:
             ephemeral-storage: 80Gi
             nvidia.com/gpu: "1"
           requests:
-            cpu: "4"
+            cpu: "2"    # was "4" until 28 Nov 2026: the two nodes with a free card had 3.0 and 3.8 CPUs unreserved, so no pod could be placed. The limit stays 8.
             memory: 40Gi
             ephemeral-storage: 60Gi
             nvidia.com/gpu: "1"
