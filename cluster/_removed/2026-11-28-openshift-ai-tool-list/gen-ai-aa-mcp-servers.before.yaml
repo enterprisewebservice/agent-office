@@ -1,0 +1,20 @@
+# The OpenShift AI tool-server list as it was until 28 Nov 2026 (two rows, typed in by hand).
+# Kept as the way back. The live list is cluster/openshift-ai-assets/mcp-servers-configmap.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gen-ai-aa-mcp-servers
+  namespace: redhat-ods-applications
+  labels:
+    opendatahub.io/genai-asset: "true"
+data:
+  GitHub-MCP-Server: |
+    {
+      "url": "https://api.githubcopilot.com/mcp",
+      "description": "GitHub MCP Server..."
+    }
+  Newsroom-MCP-via-Connectivity-Link: |
+    {
+      "url": "http://mcp-gateway-data-science-gateway-class.agent-office.svc.cluster.local/mcp",
+      "description": "The nl2sql.ai newsroom MCP server (21 editorial tools: wire items, drafts, review, publish, comments, sources, leaderboard) reached through the Red Hat Connectivity Link MCP gateway. Authorize with an API key issued for the gateway; the key used here is allowed to call the newsroom server only."
+    }

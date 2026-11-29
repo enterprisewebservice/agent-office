@@ -1,0 +1,6 @@
+# cluster/openshift-ai-assets: what OpenShift AI offers to AI developers as assets.
+# Synced by the Application in cluster/openshift-ai-assets-app.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - mcp-servers-configmap.yaml
