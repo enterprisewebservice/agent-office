@@ -19,7 +19,7 @@ metadata:
   name: default
 spec:
   namespace: istio-system
-  version: v1.28.10
+  version: v1.30.5
   updateStrategy:
     type: InPlace
   values:
