@@ -1,0 +1,47 @@
+# OpenShift GitOps owns cluster/argocd-appset: the two GitHub ApplicationSets
+# (agent-office-agents, supply-chain-services) and the ExternalSecret that
+# gives the ApplicationSet controller its GitHub App credentials
+# (agent-office-github-app-scm). Until 2026-11-30 these three were applied by
+# hand with oc apply, so an edit in Git did not reach the cluster by itself.
+#
+# Two deliberate differences from most cluster/*-app.yaml files:
+#   - No resources finalizer. Deleting this Application must never delete the
+#     ApplicationSets: Kubernetes removes the generated Applications (the
+#     agents, the services) together with their ApplicationSet.
+#   - prune: false. Removing a file from the folder must not delete an
+#     ApplicationSet by itself either. Removing one is a step done by hand,
+#     on purpose.
+# cert-manager-app.yaml (prune off) and leader-worker-set-app.yaml (no
+# finalizer) make the same choices for the same kind of reason.
+#
+# The three objects were created with client-side oc apply. Argo CD moves
+# their field ownership to its own manager on the first server-side apply
+# (client-side apply migration, on by default in Argo CD 3.x).
+#
+# Bootstrap, once:  oc apply -f cluster/argocd-appset-app.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agent-office-applicationsets
+  namespace: openshift-gitops
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/enterprisewebservice/agent-office.git
+    targetRevision: main
+    path: cluster/argocd-appset
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: openshift-gitops
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 20s
+        factor: 2
+        maxDuration: 3m
