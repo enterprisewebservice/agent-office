@@ -1,15 +1,25 @@
-# Sail (Service Mesh 3.4.2) control plane "default" in istio-system, same Istio
-# version the Ingress Operator runs (v1.27.3). Only namespaces labelled
+# Service Mesh control plane "default" in istio-system, run by the OpenShift
+# Service Mesh operator (servicemeshoperator3). Only namespaces labelled
 # istio-discovery=default are watched (api-demo and the template namespaces),
 # so this control plane never sees OpenShift AI's or the MCP gateway's objects.
 # Gateways use the GatewayClass "istio" (controller istio.io/gateway-controller).
+#
+# spec.version: each operator minor stops installing the oldest Istio versions.
+# Operator 3.5.0 (5 Nov 2026) refused v1.27.3 and left this object in
+# ReconcileError until the version moved on 29 Nov 2026. Rules from the Service
+# Mesh 3.5 Updating guide: with the InPlace strategy move one level at a time
+# and let the gateway pod roll after each (1.28 -> 1.30 -> 1.31; Red Hat ships
+# no 1.29). The operator cannot be downgraded and will not reinstall a version
+# it has dropped. Keep istiocni.yaml on the same version, and move both BEFORE
+# an operator minor is approved (`oc explain istio.spec.version` lists what the
+# installed operator still installs).
 apiVersion: sailoperator.io/v1
 kind: Istio
 metadata:
   name: default
 spec:
   namespace: istio-system
-  version: v1.27.3
+  version: v1.28.10
   updateStrategy:
     type: InPlace
   values:

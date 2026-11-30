@@ -1,6 +1,7 @@
 # Service Mesh 3 on OpenShift expects an IstioCNI resource next to the Istio
 # control plane (Sail reports IstioCNINotFound without it; RHCL 1.4 overview:
 # "apply your own Istio CR and IstioCNI CRs"). One per cluster, in istio-cni.
+# spec.version always equals the one in istio.yaml and changes in the same commit.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -14,5 +15,5 @@ metadata:
   name: default
 spec:
   namespace: istio-cni
-  version: v1.27.3
+  version: v1.28.10
   profile: openshift
