@@ -1,18 +1,19 @@
-# A traditional REST API behind its own Connectivity Link gateway, for the API
-# catalog demo: API-key authentication, plan tiers, an API product. The backend
-# is Kuadrant's sample echo service (talker-api) standing in for an inventory
-# service. Modelled on developer-portal-controller/utils/demo/gamestore.yaml.
+# The shared Connectivity Link API gateway for the "Governed REST API" template
+# (templates/governed-api): the Gateway, its Authorino TLS filter, the request
+# path label on its metrics and the per-consumer labels on the policy counters.
+# Each API made from the template lives in its own api-<name> namespace and
+# attaches to this gateway with its own HTTPRoute, policies and Route.
+#
+# The Store Inventory sample API (Kuadrant's talker-api echo), its orders
+# service, API-key policy, plan tiers and API product were retired on
+# 29 Nov 2026 together with the API catalog demo they were built for. They are
+# in the Git history before that commit.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: api-demo
 resources:
   - namespace.yaml
   - gateway.yaml
-  - inventory-api.yaml
-  - policies.yaml
-  - apiproduct.yaml
   - authorino-tls-envoyfilter.yaml
   - telemetry.yaml
   - telemetrypolicy.yaml
-  - instrumentation.yaml
-  - orders.yaml

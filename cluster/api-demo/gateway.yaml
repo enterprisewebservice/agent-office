@@ -1,6 +1,7 @@
-# The API gateway: an HTTP listener behind an OpenShift Route that terminates
-# TLS with the cluster's Let's Encrypt wildcard, the same way OpenShift AI
-# fronts its gateways on this cluster (their services are ClusterIP too).
+# The API gateway: an HTTP listener behind OpenShift Routes (one per API, made
+# with each API by the template) that terminate TLS with the cluster's Let's
+# Encrypt wildcard, the same way OpenShift AI fronts its gateways on this
+# cluster (their services are ClusterIP too).
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -35,19 +36,3 @@ spec:
           selector:
             matchLabels:
               governed-api: "true"
----
-apiVersion: route.openshift.io/v1
-kind: Route
-metadata:
-  name: inventory-api
-  namespace: api-demo
-spec:
-  host: inventory-api.apps.salamander.aimlworkbench.com
-  to:
-    kind: Service
-    name: api-gateway-istio
-  port:
-    targetPort: 80
-  tls:
-    termination: edge
-    insecureEdgeTerminationPolicy: Redirect
