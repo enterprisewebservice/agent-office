@@ -26,9 +26,21 @@ spec:
         github:
           organization: enterprisewebservice
           appSecretName: agent-office-github-app-scm
+          # A retired API keeps its repository as an archived record
+          # (templates/governed-api/teardown.sh). Archived repositories are
+          # left out of the scan, so a retired API can never come back.
+          excludeArchivedRepos: true
         cloneProtocol: https
         requeueAfterSeconds: 60
+        # Two entries on purpose (2026-11-30): the name-only entry is applied
+        # before the controller asks GitHub for branches, so only the API
+        # repositories cost calls; the marker file is then checked on those.
+        # Same result as before: name AND marker file. The reason is written
+        # out in cluster/argocd-appset/agent-office-appset.yaml (the three
+        # GitHub scans used up the GitHub App's hourly API budget). Do not
+        # merge the two entries again.
         filters:
+          - repositoryMatch: '.*-api-gitops$'
           - repositoryMatch: '.*-api-gitops$'
             pathsExist: ['argocd/applicationset-managed']
   template:

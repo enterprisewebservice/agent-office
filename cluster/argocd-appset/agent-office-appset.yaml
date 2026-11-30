@@ -55,7 +55,22 @@ spec:
         # Re-scan quickly so newly-published agent repos get an app
         # within ~1 min (default is 30 min).
         requeueAfterSeconds: 60
+        # Two entries on purpose (2026-11-30). An entry that holds only a
+        # name pattern is applied BEFORE the controller asks GitHub for
+        # branches, so only the matching repos cost API calls. An entry
+        # with pathsExist is checked afterwards, on those repos only
+        # (Argo CD 3.5.7, applicationset/services/scm_provider/utils.go).
+        # The result is unchanged: name AND marker file.
+        #
+        # Written as one combined entry, the scan asked GitHub about every
+        # repo of the organization, every minute, in each of the three
+        # GitHub ApplicationSets. Together they used up the GitHub App's
+        # hourly API budget (6,200 calls) after about 44 minutes; for the
+        # rest of each hour new repos were not picked up, and Pipelines as
+        # Code and the GitHub MCP server, which share that budget, were
+        # refused too. Do not merge the two entries again.
         filters:
+          - repositoryMatch: '.*-(agent|autoresearch)-gitops$'
           - repositoryMatch: '.*-(agent|autoresearch)-gitops$'
             pathsExist: ['argocd/applicationset-managed']
   template:

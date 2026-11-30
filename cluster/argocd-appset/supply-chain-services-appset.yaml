@@ -31,7 +31,16 @@ spec:
           organization: enterprisewebservice
           appSecretName: agent-office-github-app-scm
         cloneProtocol: https
-        requeueAfterSeconds: 60
+        # Scan every 5 minutes (2026-11-30, was 60 s). This generator has no
+        # name pattern to narrow it, so every scan asks GitHub about every
+        # repo of the organization twice (default branch, then marker file).
+        # At 60 s it alone made almost half of the calls that used up the
+        # GitHub App's hourly API budget; see the note in
+        # agent-office-appset.yaml. A new golden-path service now gets its
+        # Application within 5 minutes. To get back to 1 minute, give the
+        # service repos a topic and filter on it with labelMatch in an entry
+        # of its own, in front of this one.
+        requeueAfterSeconds: 300
         filters:
           - repositoryMatch: '.*'
             pathsExist: ['gitops/applicationset-managed']
