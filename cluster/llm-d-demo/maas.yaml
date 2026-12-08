@@ -12,3 +12,8 @@ spec:
   modelRef:
     kind: LLMInferenceService
     name: qwen3-8b
+  # The address the dashboard and the models API show for this model. Without this field the
+  # product reports the gateway's name inside the cluster, because the gateway's listener has no
+  # host name: the public name is the Route maas (cluster/maas/maas-default-gateway.yaml).
+  # Red Hat's guide for Models-as-a-Service names this field for overriding the discovered address.
+  endpointOverride: https://maas.apps.salamander.aimlworkbench.com/llm-d-demo/qwen3-8b
