@@ -6,9 +6,16 @@ What's in this dir (apply order matters only on first bootstrap):
    via the infra-ConfigMap trick, mirroring data-science-gateway).
 2. `external-models.yaml` — ExternalModel + MaaSModelRef pairs.
    External SaaS models ride model-desk (LiteLLM) as the
-   protocol/credential translator; `endpointOverride` MUST be
-   `https://model-desk...:8443/v1` — the MaaS data path originates
-   TLS to external backends unconditionally.
+   protocol/credential translator. The data path is built from the
+   ExternalModel's `endpoint` (host only): TLS to that host on port 443,
+   which the model-desk Service maps to 8443.
+   `endpointOverride` is the address the dashboard and the models API
+   SHOW for a model. Since 8 December 2026 it holds the public address,
+   `https://maas.apps.salamander.aimlworkbench.com/models-as-a-service/<name>`.
+   Until then it held `https://model-desk...:8443/v1`, which the data path
+   needed on 3.4.4. On 3.4.6 it does not: checked on 8 December with
+   claude-fable-5 first (route, Service, ServiceEntry, DestinationRule and
+   policies unchanged, the model answers), then for all thirteen.
 3. `maas-subscriptions.yaml` — who gets budgets (token rate limits
    per model, enforced by Limitador).
 4. `maas-authpolicy.yaml` — who gets access at all. Without one, the
