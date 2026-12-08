@@ -1,7 +1,15 @@
-# Helper for the recorded session "The governed road": the same proof as demo.sh, written for the
-# console's web terminal (oc, curl, jq; no python). Extract it in the terminal with
+# Helper for the recorded session "The governed road" and for the model demos of later sessions: the
+# same proof as demo.sh, written for the console's web terminal (oc, curl, jq; no python). Extract it
+# in the terminal with
 #   oc extract cm/governed-road -n llm-d-demo --to=. --confirm && chmod +x road.sh
 # then ./road.sh door | span | mcp | guard | image | allow github | deny github
+#
+# Two files since 8 December 2026:
+#   road.sh        door, span and image print each command after a "$" and then run exactly that
+#                  text, so the room sees the real calls. Keys are asked for with expiresIn (the old
+#                  field name, expiration, was ignored and gave every key 90 days).
+#   road-plain.sh  the helper as it was until 7 December: results only. The way back:
+#                  bash road-plain.sh door
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,6 +17,182 @@ metadata:
   namespace: llm-d-demo
 data:
   road.sh: |
+    #!/usr/bin/env bash
+    # One front door for models, one model across two nodes, governed tools, the guardrail log.
+    #
+    # door, span and image show their work: each command is printed after a "$", and then exactly that
+    # text is run (function run). So the room sees the real calls. A key or a token only ever appears as
+    # a shell variable. FAST=1 skips the pauses. STEP=1 waits for Enter before each command.
+    # The helper as it was until 7 Dec 2026, which printed results only, is road-plain.sh beside this file.
+    #
+    # Streams every model call and asks for the usage chunk: on Connectivity Link 1.4.3 the metering
+    # filter returns an empty body for non-streaming answers (Kuadrant/wasm-shim#443).
+    set -u
+    NS=llm-d-demo
+    GW=https://maas.apps.salamander.aimlworkbench.com
+    URL=$GW/llm-d-demo/qwen3-8b/v1;   MODEL=RedHatAI/Qwen3-8B-quantized.w4a16
+    URL2=$GW/llm-d-demo/qwen3-coder-30b-a3b/v1; MODEL2=Qwen/Qwen3-Coder-30B-A3B-Instruct-FP8
+    SEAT_NS=${SEAT_NS:-deanpeterson-agent-workspace}; SEAT_SECRET=${SEAT_SECRET:-deanpeterson-gitea-token}   # the presenter's seat credential (allow/deny)
+    B=$'\e[1m'; D=$'\e[2m'; G=$'\e[1;32m'; R=$'\e[0m'
+    say() { printf '\n%s%s%s\n' "$B" "$*" "$R"; }
+    p() { [ -z "${FAST:-}" ] && sleep "$1" || true; }   # pacing for the narration; FAST=1 skips
+    run() {   # run <<'CMD' ... CMD : prints the command after a "$", then runs exactly that text in this shell
+      local c; c=$(cat)
+      printf '%s$%s %s%s%s\n' "$G" "$R" "$B" "$c" "$R"
+      if [ -n "${STEP:-}" ]; then read -r -s _ </dev/tty; else p 1; fi
+      eval "$c"
+    }
+    need() {  # need KEY : stops when the variable that should hold a key is empty
+      local v="${!1:-}"
+      if [ -z "$v" ] || [ "$v" = null ]; then printf '%sNo key came back. The answer above says why.%s\n' "$B" "$R"; exit 1; fi
+    }
+    stream() {  # stream "<prompt>" <url> <model> <max_tokens> : shows the request as a command, prints the text as it arrives, then tokens/s
+      local t0 t1 n cpid raw=/tmp/road-stream.$$ body
+      body="{\"model\":\"$3\",\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}],\"max_tokens\":$4,\"stream\":true,\"stream_options\":{\"include_usage\":true},\"chat_template_kwargs\":{\"enable_thinking\":false}}"
+      # The line shown is built from the same address and the same body that curl gets two lines further down.
+      printf '%s$%s %scurl -sN %s/chat/completions -H "Authorization: Bearer $KEY" \\\n    -H "Content-Type: application/json" \\\n    -d %s%s\n' "$G" "$R" "$B" "${2/$GW/\$GW}" "'$body'" "$R"
+      printf '%s  The answer is streamed. This helper prints the text of each piece as it arrives, then the speed.%s\n' "$D" "$R"
+      if [ -n "${STEP:-}" ]; then read -r -s _ </dev/tty; else p 1; fi
+      t0=$(date +%s.%N)
+      # The answer arrives on descriptor 3. Reading stops at the end of the answer (the usage chunk, or [DONE]):
+      # on Connectivity Link 1.4.3 the front door can keep a finished stream open for 30 more seconds, and waiting
+      # for the connection to close would count that idle time as slow generation (28 Nov 2026: 3 tokens/s shown, 49 real).
+      exec 3< <(curl -s -N "$2/chat/completions" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d "$body" 2>/dev/null)
+      cpid=${!:-}
+      sed -u -e '/^data: \[DONE\]/q' -e '/"choices":\[\]/q' <&3 \
+        | tee "$raw" | sed -u -e 's/^data: //' | grep --line-buffered -v '^\[DONE\]' \
+        | jq -rj --unbuffered '.choices[0].delta.content // empty'
+      t1=$(date +%s.%N)
+      exec 3<&-; [ -n "$cpid" ] && kill "$cpid" 2>/dev/null
+      n=$(grep -o '"completion_tokens":[0-9]*' "$raw" | tail -1 | cut -d: -f2); rm -f "$raw"
+      printf '\n%s%s tokens in %.1f s, %.0f tokens/s%s\n' "$D" "${n:-?}" "$(awk -v a="$t1" -v b="$t0" 'BEGIN{print a-b}')" "$(awk -v n="${n:-0}" -v a="$t1" -v b="$t0" 'BEGIN{print (a-b>0)? n/(a-b) : 0}')" "$R"
+    }
+    case "${1:-}" in
+    door)
+      say "The address of the gateway, and who I am"
+      run <<'CMD'
+    GW=https://maas.apps.salamander.aimlworkbench.com
+    CMD
+      run <<'CMD'
+    TOKEN=$(oc whoami -t)
+    CMD
+      say "1. The Models-as-a-Service catalog: one endpoint, every model"
+      run <<'CMD'
+    curl -s $GW/maas-api/v1/models -H "Authorization: Bearer $TOKEN" | jq -r '.data[].id' | column -c 110
+    CMD
+      p 4
+      say "2. No key"
+      run <<'CMD'
+    curl -s -o /dev/null -w "HTTP %{http_code}\n" $GW/llm-d-demo/qwen3-8b/v1/models
+    CMD
+      p 4
+      say "3. Mint a key for myself (the same flow as for Claude or GPT here)"
+      run <<'CMD'
+    ANSWER=$(curl -s -X POST $GW/maas-api/v1/api-keys -H "Authorization: Bearer $TOKEN" \
+        -H "Content-Type: application/json" -d '{"name":"road-door","expiresIn":"2h"}')
+    CMD
+      run <<'CMD'
+    echo "$ANSWER" | jq 'del(.key)'
+    CMD
+      run <<'CMD'
+    KEY=$(echo "$ANSWER" | jq -r .key)
+    CMD
+      need KEY
+      run <<'CMD'
+    curl -s -o /dev/null -w "HTTP %{http_code}\n" $GW/llm-d-demo/qwen3-8b/v1/models -H "Authorization: Bearer $KEY"
+    CMD
+      p 4
+      say "4. A key from another lane, asking for a model that lane does not include"
+      run <<'CMD'
+    LANE_TOKEN=$(oc create token claude-code-agent -n claude-code-agent --duration=1h)
+    CMD
+      run <<'CMD'
+    LANE_KEY=$(curl -s -X POST $GW/maas-api/v1/api-keys -H "Authorization: Bearer $LANE_TOKEN" \
+        -H "Content-Type: application/json" -d '{"name":"road-lane","expiresIn":"1h"}' | jq -r .key)
+    CMD
+      need LANE_KEY
+      run <<'CMD'
+    curl -s -w "\nHTTP %{http_code}\n" $GW/models-as-a-service/claude-opus-5/v1/chat/completions \
+        -H "Authorization: Bearer $LANE_KEY" -H "Content-Type: application/json" \
+        -d '{"model":"claude-opus-5","messages":[{"role":"user","content":"hi"}],"max_tokens":5}'
+    CMD
+      ;;
+    span)
+      say "1. Two LLMInferenceServices: a small model, and one 30B Mixture-of-Experts coding model across two nodes"
+      run <<'CMD'
+    oc get llminferenceservice -n llm-d-demo \
+        -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,MODEL:.spec.model.uri'
+    CMD
+      echo
+      run <<'CMD'
+    oc get pods -n llm-d-demo -o custom-columns='POD:.metadata.name,NODE:.spec.nodeName,STATUS:.status.phase' | grep -v router-scheduler
+    CMD
+      p 20
+      say "2. GPU memory on each half of the spanning model (31 GB of weights, 24 GB cards)"
+      for pod in $(oc get pods -n $NS -o name | grep 'qwen3-coder-30b-a3b-kserve-mn-0' | sed 's#^pod/##'); do
+        run <<CMD
+    oc exec -n llm-d-demo $pod -c main -- nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader
+    CMD
+      done
+      p 16
+      say "3. A coding question to the spanning model, streamed through the front door"
+      run <<'CMD'
+    KEY=$(curl -s -X POST $GW/maas-api/v1/api-keys -H "Authorization: Bearer $(oc whoami -t)" \
+        -H "Content-Type: application/json" -d '{"name":"road-span","expiresIn":"1h"}' | jq -r .key)
+    CMD
+      need KEY
+      stream "Write a Python function that returns the busiest hour from a list of (timestamp, kwh) tuples. Code only, no explanation." "$URL2" "$MODEL2" 160
+      ;;
+    mcp)
+      say "Tool servers registered on the MCP gateway"
+      oc get mcpserverregistration -n agent-office -o json | jq -r '.items[] | [.metadata.name, .spec.state, (.status.discoveredTools|tostring)+" tools", "credential: "+.spec.credentialRef.name] | @tsv' | column -t -s $'\t' | sed 's/^/   /'
+      say "The GitHub registration: the route it fronts, and the GitHub credential the gateway injects on the way out (no caller ever holds it)"
+      oc get mcpserverregistration github -n agent-office -o json | jq -r '"   route:      \(.spec.targetRef.kind)/\(.spec.targetRef.name) (path \(.spec.path))\n   credential: secret \(.spec.credentialRef.name), key \(.spec.credentialRef.key)\n   tools:      \(.status.discoveredTools) discovered"'
+      say "Who may call what"
+      echo "   A caller is anything that holds a gateway key: an agent, a developer's IDE seat, or the platform itself."
+      echo "   Each key lives in a Secret labelled as a gateway caller. The Secret's annotation agentoffice.ai/mcp-servers"
+      echo "   is that caller's allow-list: the registered tool servers it may use (* = all). The gateway checks it on every tool call."
+      echo "   These are not the Models-as-a-Service keys of demo 1: those open the model door, these open the tool door."
+      echo "   A seat's key is the Gitea token minted when the seat was provisioned; agents' keys are generated by External Secrets."
+      echo
+      oc get secret -A -l agentoffice.ai/mcp-gateway-caller=true -o json | jq -r --arg seat "$SEAT_NS/$SEAT_SECRET" '
+        ["CALLER","KEY LIVES IN (Secret)","MAY USE (registered tool servers)"],
+        (.items[] | [ (if (.metadata.namespace|endswith("-agent-workspace")) then "seat" elif (.metadata.name|test("installation")) then "platform" else "agent" end),
+                      (.metadata.namespace+"/"+.metadata.name) + (if (.metadata.namespace+"/"+.metadata.name)==$seat then " (you)" else "" end),
+                      (.metadata.annotations["agentoffice.ai/mcp-servers"] // "-") ]) | @tsv' | column -t -s $'\t' | head -9 | sed 's/^/   /'
+      ;;
+    guard)
+      say "The bridge log: what the guardrail decided, and the scores behind it"
+      oc logs deploy/mm-bridge -n agent-office --since=30m 2>/dev/null | grep '\[guard\] BLOCKED' | tail -1 | sed 's/ \([a-z_]*\)=/\n   \1= /g'
+      ;;
+    image)
+      say "The model weights are a container image in Quay (public repository): tags, size, when it was pushed"
+      run <<'CMD'
+    curl -s https://quay-quay-quay-test.apps.salamander.aimlworkbench.com/api/v1/repository/deanpeterson/qwen3-coder-30b-a3b/tag/ \
+        | jq -r '.tags[] | "\(.name)   \(.size / 1073741824 * 10 | floor / 10) GB   \(.last_modified)"'
+    CMD
+      ;;
+    allow|deny)
+      # The seat's allow-list is an annotation on its own credential (callers-auth-policy.yaml): add or
+      # remove one registered server, e.g. ./road.sh allow github. Authorino watches the Secret, so the
+      # next tools/call from the IDE sees the change; nothing restarts and nothing on the laptop changes.
+      srv="agent-office/${2:?usage: ./road.sh allow|deny <registration>, e.g. github}"
+      cur=$(oc get secret "$SEAT_SECRET" -n "$SEAT_NS" -o jsonpath='{.metadata.annotations.agentoffice\.ai/mcp-servers}')
+      new=$(printf '%s' "$cur" | tr ',' '\n' | grep -v '^$' | grep -vx "$srv" | { cat; [ "$1" = allow ] && echo "$srv"; } | paste -sd, -)
+      oc annotate secret "$SEAT_SECRET" -n "$SEAT_NS" "agentoffice.ai/mcp-servers=$new" --overwrite >/dev/null
+      say "Seat $SEAT_NS/$SEAT_SECRET may now call:"
+      printf '%s' "$new" | tr ',' '\n' | sed 's/^/   /'
+      # RHCL 1.4.3: Authorino re-reads a seat's annotations only when the policy spec changes (its secret controller
+      # looks for AuthConfigs in the secret's namespace; ours live in kuadrant-system). A comment change in the
+      # rule makes Kuadrant regenerate the AuthConfigs and Authorino re-index every seat; effective in ~10 s.
+      rego=$(oc get authpolicy mcp-gateway-tool-access -n agent-office -o jsonpath='{.spec.rules.authorization.server-allow-list.opa.rego}' | sed '/^# reindex [0-9]*$/d')
+      rego="$rego"$'\n'"# reindex $(date +%s)"
+      oc patch authpolicy mcp-gateway-tool-access -n agent-office --type=json -p "$(jq -cn --arg r "$rego" '[{op:"replace",path:"/spec/rules/authorization/server-allow-list/opa/rego",value:$r}]')" >/dev/null
+      echo "   policy re-synced; the gateway applies it within about ten seconds"
+      ;;
+    *) echo "usage: ./road.sh door | span | mcp | guard | image | allow <server> | deny <server>    (FAST=1 skips the pauses, STEP=1 waits for Enter before each command)";;
+    esac
+  road-plain.sh: |
     #!/usr/bin/env bash
     # One front door for models, one model across two nodes, governed tools, the guardrail log.
     # Streams every model call and asks for the usage chunk: on Connectivity Link 1.4.3 the metering
