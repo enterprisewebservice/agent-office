@@ -1,6 +1,9 @@
 # The tool servers that OpenShift AI lists under Gen AI studio, AI asset endpoints, MCP servers.
 # OpenShift AI reads this one ConfigMap (OpenShift AI 3.4 playground guide, section 2.3).
 # One row: the Connectivity Link MCP gateway, which fronts every registered tool server.
+# The address is the gateway's public one (HTTPRoute and Route mcp-gateway-external in
+# cluster/github-mcp/gateway), so a developer outside the cluster can copy it from the page.
+# Until 8 December 2026 the row held the gateway's Service name inside the cluster, over HTTP.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -11,6 +14,6 @@ metadata:
 data:
   Governed-tools-via-Connectivity-Link: |
     {
-      "url": "http://mcp-gateway-data-science-gateway-class.agent-office.svc.cluster.local/mcp",
+      "url": "https://mcp-gateway-agent-office.apps.salamander.aimlworkbench.com/mcp",
       "description": "Every tool server registered with the Red Hat Connectivity Link MCP gateway, behind one address. Authorize with an API key issued for the gateway. The key decides which tool servers a caller may use."
     }
