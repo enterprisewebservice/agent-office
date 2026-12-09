@@ -1,3 +1,6 @@
+# organizationId sits beside costCenter since 8 December 2026: the dashboard of OpenShift AI 3.4.6 rejects an
+# authorization policy whose meteringMetadata lacks it (Create subscription and Settings > Authorization policies
+# answered "Error loading components. Invalid response format"), although the kind marks the field optional.
 # Who may reach which MaaS models at all (the subscription grants
 # budgets; this grants access). Mirrors workshop-seats for now.
 apiVersion: maas.opendatahub.io/v1alpha1
@@ -14,6 +17,7 @@ spec:
       - name: model-admins
   meteringMetadata:
     costCenter: workshop
+    organizationId: salamander
   modelRefs:
     - name: gpt-4o-mini
       namespace: models-as-a-service
@@ -47,6 +51,7 @@ spec:
       - system:serviceaccount:claude-code-agent:claude-code-agent
   meteringMetadata:
     costCenter: ops
+    organizationId: salamander
   modelRefs:
     - name: gpt-4o-mini
       namespace: models-as-a-service
@@ -75,6 +80,7 @@ spec:
       - name: model-admins
   meteringMetadata:
     costCenter: admin-personal
+    organizationId: salamander
   modelRefs:
     - name: gpt-4o
       namespace: models-as-a-service
