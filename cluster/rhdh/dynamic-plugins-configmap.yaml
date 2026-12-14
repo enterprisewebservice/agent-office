@@ -350,6 +350,21 @@ data:
                   authProvider: serviceAccount
                   skipTLSVerify: true
                   serviceAccountToken: ${K8S_CLUSTER_TOKEN}
+          # Custom resources the backend returns with each entity's objects.
+          # The Tekton CI tab reads PipelineRuns and TaskRuns from this
+          # response and the Topology tab reads Routes; without this list
+          # the CI tab says "No Pipeline Runs found". The SA
+          # rhdh-kubernetes-plugin already lists all three cluster-wide.
+          customResources:
+            - group: tekton.dev
+              apiVersion: v1
+              plural: pipelineruns
+            - group: tekton.dev
+              apiVersion: v1
+              plural: taskruns
+            - group: route.openshift.io
+              apiVersion: v1
+              plural: routes
 
     # Kubernetes — frontend. Adds the Kubernetes tab on entities carrying
     # the backstage.io/kubernetes-id annotation.
@@ -388,6 +403,84 @@ data:
                     if:
                       allOf:
                         - isTektonCIAvailable
+
+    # ================================================================
+    # Software supply chain demo: the component page of an app made by
+    # the "Python - Trusted Application Pipeline" template shows its
+    # build (CI tab, above), its Argo CD applications (CD tab) and its
+    # running workloads (Topology tab). Like the entries above, these
+    # are RHDH default plugins shipped DISABLED; the frontends restate
+    # their pluginConfig VERBATIM from dynamic-plugins.default.yaml.
+    # ================================================================
+
+    # Argo CD — backend. The frontend calls it at /api/argocd. Its
+    # instance list (default = openshift-gitops, tssc = tssc-gitops)
+    # comes from the argocd section of app-config (ConfigMap
+    # v1-developer-hub-app-config), shared with the
+    # argocd:create-resources scaffolder action. app-config loads after
+    # the plugin defaults, so its list replaces the placeholder
+    # instance of the default entry.
+    - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd-backend:bs_1.45.3__1.0.2
+      disabled: false
+
+    # Argo CD — frontend. Adds the CD tab and an overview card on
+    # entities carrying argocd/app-selector or argocd/app-name. Without
+    # an argocd/instance-name annotation it searches every instance.
+    - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd:bs_1.45.3__2.4.3
+      disabled: false
+      pluginConfig:
+        dynamicPlugins:
+          frontend:
+            backstage-community.plugin-argocd:
+              translationResources:
+                - importName: argocdTranslations
+                  module: Alpha
+                  ref: argocdTranslationRef
+              mountPoints:
+                - mountPoint: entity.page.overview/cards
+                  importName: ArgocdDeploymentSummary
+                  config:
+                    layout:
+                      gridColumnEnd:
+                        lg: span 8
+                        xs: span 12
+                    if:
+                      allOf:
+                        - isArgocdConfigured
+                - mountPoint: entity.page.cd/cards
+                  importName: ArgocdDeploymentLifecycle
+                  config:
+                    layout:
+                      gridColumn: 1 / -1
+                    if:
+                      allOf:
+                        - isArgocdConfigured
+
+    # Topology — adds the Topology tab: the Deployments, Pods and Routes
+    # labelled with the entity's backstage.io/kubernetes-id, in every
+    # namespace (dev, stage and prod side by side).
+    - package: ./dynamic-plugins/dist/backstage-community-plugin-topology
+      disabled: false
+      pluginConfig:
+        dynamicPlugins:
+          frontend:
+            backstage-community.plugin-topology:
+              translationResources:
+                - importName: topologyTranslations
+                  ref: topologyTranslationRef
+                  module: Alpha
+              mountPoints:
+                - mountPoint: entity.page.topology/cards
+                  importName: TopologyPage
+                  config:
+                    layout:
+                      gridColumn: 1 / -1
+                      height: 75vh
+                    if:
+                      anyOf:
+                        - hasAnnotation: backstage.io/kubernetes-id
+                        - hasAnnotation: backstage.io/kubernetes-namespace
+
     # Red Hat Connectivity Link API catalog (Kuadrant plugin), Technology Preview.
     # Upstream npm packages: the downstream OCI image named in the RHCL 1.4 docs
     # (registry.redhat.io/rhdh/kuadrant-backstage-plugin-*-dynamic-rhel9) is not
