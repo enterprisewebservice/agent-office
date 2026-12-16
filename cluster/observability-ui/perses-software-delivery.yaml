@@ -270,7 +270,7 @@ spec:
                     pipeline=~"${component}-(on-push|gitops-on-pull-request)"}[$__range]) - tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)"}
                     offset $__range) or max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)"}[$__range])),
                     "component", "$1", "pipeline", "(.+)-gitops-on-pull-request"), "run", "promotion check", "pipeline", ".+-gitops-on-pull-request"), "component", "$1", "pipeline", "(.+)-on-push"), "run",
-                    "build", "pipeline", ".+-on-push"))
+                    "build", "pipeline", ".+-on-push")) > 0
                   seriesNameFormat: '{{component}} · {{run}} · {{status}}'
       deploysOverTime:
         kind: Panel
