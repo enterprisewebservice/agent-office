@@ -112,7 +112,7 @@ spec:
               calculation: last-number
               format:
                 unit: seconds
-                decimalPlaces: 0
+                decimalPlaces: 1
           queries:
           - kind: TimeSeriesQuery
             spec:
@@ -122,9 +122,9 @@ spec:
                   datasource: *id001
                   query: sum(((max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_sum{namespace="tssc-app-ci", pipeline=~"${component}-on-push", status="success"}[$__range]) - tekton_pipelines_controller_pipelinerun_duration_seconds_sum{namespace="tssc-app-ci",
                     pipeline=~"${component}-on-push", status="success"} offset $__range) or max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_sum{namespace="tssc-app-ci", pipeline=~"${component}-on-push",
-                    status="success"}[$__range]))) / sum(((max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-on-push", status="success"}[$__range])
+                    status="success"}[$__range]))) / (sum(((max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-on-push", status="success"}[$__range])
                     - tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-on-push", status="success"} offset $__range) or max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci",
-                    pipeline=~"${component}-on-push", status="success"}[$__range])))
+                    pipeline=~"${component}-on-push", status="success"}[$__range]))) > 0)
       failRate:
         kind: Panel
         spec:
@@ -148,9 +148,9 @@ spec:
                   query: (sum(((max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)", status="failed"}[$__range])
                     - tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)", status="failed"} offset $__range)
                     or max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)", status="failed"}[$__range])))
-                    or vector(0)) / sum(((max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)"}[$__range])
+                    or vector(0)) / (sum(((max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)"}[$__range])
                     - tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)"} offset $__range) or max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci",
-                    pipeline=~"${component}-(on-push|gitops-on-pull-request)"}[$__range])))
+                    pipeline=~"${component}-(on-push|gitops-on-pull-request)"}[$__range]))) > 0)
       failedRuns:
         kind: Panel
         spec:
@@ -319,6 +319,13 @@ spec:
                 format:
                   unit: decimal
                   decimalPlaces: 0
+              querySettings:
+              - queryIndex: 0
+                colorMode: fixed-single
+                colorValue: '#3e8635'
+              - queryIndex: 1
+                colorMode: fixed-single
+                colorValue: '#c9190b'
           queries:
           - kind: TimeSeriesQuery
             spec:
@@ -326,10 +333,21 @@ spec:
                 kind: PrometheusTimeSeriesQuery
                 spec:
                   datasource: *id001
-                  query: sum by (status) (((max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)"}[1h])
-                    - tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)"} offset 1h) or max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci",
-                    pipeline=~"${component}-(on-push|gitops-on-pull-request)"}[1h])))
-                  seriesNameFormat: '{{status}}'
+                  query: sum(((max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)", status="success"}[1h])
+                    - tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)", status="success"} offset 1h) or max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci",
+                    pipeline=~"${component}-(on-push|gitops-on-pull-request)", status="success"}[1h])))
+                  seriesNameFormat: success
+                  minStep: 1h
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource: *id001
+                  query: sum(((max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)", status="failed"}[1h])
+                    - tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci", pipeline=~"${component}-(on-push|gitops-on-pull-request)", status="failed"} offset 1h) or max_over_time(tekton_pipelines_controller_pipelinerun_duration_seconds_count{namespace="tssc-app-ci",
+                    pipeline=~"${component}-(on-push|gitops-on-pull-request)", status="failed"}[1h])))
+                  seriesNameFormat: failed
                   minStep: 1h
       health:
         kind: Panel
@@ -341,6 +359,17 @@ spec:
             kind: Table
             spec:
               density: compact
+              columnSettings:
+              - name: name
+                header: Application
+              - name: sync_status
+                header: Sync
+              - name: health_status
+                header: Health
+              - name: timestamp
+                hide: true
+              - name: value
+                hide: true
           queries:
           - kind: TimeSeriesQuery
             spec:
