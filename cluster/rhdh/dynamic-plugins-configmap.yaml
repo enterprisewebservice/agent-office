@@ -563,3 +563,30 @@ data:
                     if:
                       allOf:
                         - isKind: api
+
+    # Delivery tab (15 Dec 2026, for the supply chain demo): the Roadie Datadog plugin from RHDH's
+    # default list, used only as a page embed. It frames the URL in a component's
+    # datadoghq.com/dashboard-url annotation; no Datadog account or API is involved. The page is
+    # agent-diagrams/delivery-dashboard.html (DORA numbers read from Git). Its card title
+    # ("Datadog dashboard 0") is fixed in the plugin. The package string matches the default
+    # entry, so this config replaces its Monitoring-tab mount. Needs backend.csp.frame-src for
+    # https://deanpeterson.github.io in the app-config.
+    - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/roadiehq-backstage-plugin-datadog:bs_1.45.3__2.6.0
+      disabled: false
+      pluginConfig:
+        dynamicPlugins:
+          frontend:
+            roadiehq.backstage-plugin-datadog:
+              entityTabs:
+                - mountPoint: entity.page.delivery
+                  path: /delivery
+                  title: Delivery
+              mountPoints:
+                - mountPoint: entity.page.delivery/cards
+                  importName: EntityDatadogContent
+                  config:
+                    layout:
+                      gridColumn: "1 / -1"
+                    if:
+                      allOf:
+                        - isDatadogAvailable
