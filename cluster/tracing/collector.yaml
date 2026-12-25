@@ -35,6 +35,32 @@ spec:
         check_interval: 1s
         limit_percentage: 75
         spike_limit_percentage: 15
+      # The agent gateways report here as well (AgentGateway spec.telemetry). Everybody
+      # who can sign in reads Tempo, so of the agents only the two news desks go there:
+      # their work is public. A gateway that is not named here stays out, the help desks
+      # above all, because they talk to people.
+      filter/shared-store:
+        error_mode: propagate
+        traces:
+          span:
+            - instrumentation_scope.name == "openclaw" and not IsMatch(resource.attributes["service.name"], "^(newsroom-gateway|upstreambeat-newsroom-gateway)$")
+      # The checker that watches the agents gets their spans and none of the cluster's
+      # other traffic ...
+      filter/agents-only:
+        error_mode: propagate
+        traces:
+          span:
+            - instrumentation_scope.name != "openclaw" and attributes["gen_ai.operation.name"] == nil
+          spanevent:
+            - 'true'
+      # ... and of those only facts: who, when, which tool, worked or not. No free text,
+      # so nothing a person wrote can get there, whatever a later exporter adds.
+      transform/facts-only:
+        error_mode: propagate
+        trace_statements:
+          - keep_keys(resource.attributes, ["service.name"])
+          - keep_keys(span.attributes, ["openclaw.agent", "gen_ai.agent.id", "gen_ai.agent.name", "gen_ai.operation.name", "gen_ai.tool.name", "openclaw.toolName", "openclaw.outcome", "openclaw.deniedReason", "openclaw.failureKind", "openclaw.trigger", "openclaw.channel", "faas.trigger", "error.type"])
+          - set(span.status.message, "")
     exporters:
       otlp/tempo:
         endpoint: tempo-tempo-gateway.observability.svc.cluster.local:4317
@@ -45,10 +71,20 @@ spec:
           authenticator: bearertokenauth
         headers:
           X-Scope-OrgID: dev
+      # The checker reads OTLP as JSON. It brings the Service agent-checker along itself
+      # (an alias for its own address), so nothing here depends on where it lives.
+      otlp_http/checker:
+        endpoint: http://agent-checker.observability.svc.cluster.local:4318
+        encoding: json
+        compression: none
     service:
       extensions: [bearertokenauth]
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [memory_limiter, batch]
+          processors: [memory_limiter, filter/shared-store, batch]
           exporters: [otlp/tempo]
+        traces/agents:
+          receivers: [otlp]
+          processors: [memory_limiter, filter/agents-only, transform/facts-only, batch]
+          exporters: [otlp_http/checker]
