@@ -22,10 +22,7 @@
 # (openshift-*, kube-*, Konflux, OpenShift AI, ACM, Service Mesh,
 # Connectivity Link, ACS and so on), because those operators create their
 # own CronJobs. openshift-devspaces is deliberately IN scope: that is where
-# the hand-applied cron lived. haveniq is out of scope while its reindex
-# CronJob comes from the upstream Zammad Helm chart, which exposes none of
-# these fields (it does set ttlSecondsAfterFinished: 300); the namespace
-# quota bounds it instead.
+# the hand-applied cron lived.
 #
 # Existing CronJobs are only checked when they are next created or
 # updated, so nothing running is affected by applying this.
@@ -45,7 +42,7 @@ spec:
     - name: enforced-namespace
       expression: >-
         request.namespace == 'openshift-devspaces' ||
-        !request.namespace.matches('^(openshift-.*|kube-.*|default|openshift|open-cluster-management.*|multicluster-engine|local-cluster|hive|hypershift|assisted-installer|redhat-ods-.*|rhods-.*|rhoai-.*|opendatahub|models-as-a-service|maas-db|model-desk|small-model-router|build-service|integration-service|release-service|enterprise-contract-service|konflux-.*|mintmaker.*|product-kubearchive|namespace-lister|managed-release-tenant|default-tenant|tssc-.*|pipelines-as-code|stackrox|rhacs-operator|cert-manager.*|external-secrets|istio-system|kuadrant-system|knative-.*|metallb-system|nvidia-gpu-operator|leader-worker-set|lws-system|gitea-operator|reloader|haveniq)$')
+        !request.namespace.matches('^(openshift-.*|kube-.*|default|openshift|open-cluster-management.*|multicluster-engine|local-cluster|hive|hypershift|assisted-installer|redhat-ods-.*|rhods-.*|rhoai-.*|opendatahub|models-as-a-service|maas-db|model-desk|small-model-router|build-service|integration-service|release-service|enterprise-contract-service|konflux-.*|mintmaker.*|product-kubearchive|namespace-lister|managed-release-tenant|default-tenant|tssc-.*|pipelines-as-code|stackrox|rhacs-operator|cert-manager.*|external-secrets|istio-system|kuadrant-system|knative-.*|metallb-system|nvidia-gpu-operator|leader-worker-set|lws-system|gitea-operator|reloader)$')
     - name: not-exempt
       expression: >-
         !(has(object.metadata.annotations) &&
@@ -102,7 +99,7 @@ spec:
     - name: enforced-namespace
       expression: >-
         request.namespace == 'openshift-devspaces' ||
-        !request.namespace.matches('^(openshift-.*|kube-.*|default|openshift|open-cluster-management.*|multicluster-engine|local-cluster|hive|hypershift|assisted-installer|redhat-ods-.*|rhods-.*|rhoai-.*|opendatahub|models-as-a-service|maas-db|model-desk|small-model-router|build-service|integration-service|release-service|enterprise-contract-service|konflux-.*|mintmaker.*|product-kubearchive|namespace-lister|managed-release-tenant|default-tenant|tssc-.*|pipelines-as-code|stackrox|rhacs-operator|cert-manager.*|external-secrets|istio-system|kuadrant-system|knative-.*|metallb-system|nvidia-gpu-operator|leader-worker-set|lws-system|gitea-operator|reloader|haveniq)$')
+        !request.namespace.matches('^(openshift-.*|kube-.*|default|openshift|open-cluster-management.*|multicluster-engine|local-cluster|hive|hypershift|assisted-installer|redhat-ods-.*|rhods-.*|rhoai-.*|opendatahub|models-as-a-service|maas-db|model-desk|small-model-router|build-service|integration-service|release-service|enterprise-contract-service|konflux-.*|mintmaker.*|product-kubearchive|namespace-lister|managed-release-tenant|default-tenant|tssc-.*|pipelines-as-code|stackrox|rhacs-operator|cert-manager.*|external-secrets|istio-system|kuadrant-system|knative-.*|metallb-system|nvidia-gpu-operator|leader-worker-set|lws-system|gitea-operator|reloader)$')
   validations:
     - expression: >-
         (has(object.metadata.annotations) && 'argocd.argoproj.io/tracking-id' in object.metadata.annotations) ||

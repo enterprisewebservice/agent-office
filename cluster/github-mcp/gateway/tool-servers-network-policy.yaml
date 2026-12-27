@@ -25,9 +25,7 @@
 #   * the two servers of cluster/observability-mcp, which carry their own
 #     policy;
 #   * the newsroom server (namespace nl2sql), which checks a token of its own
-#     and has other callers;
-#   * the two HavenIQ servers (namespace haveniq), whose rule sits with their
-#     manifests because their own voice worker calls them too.
+#     and has other callers.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

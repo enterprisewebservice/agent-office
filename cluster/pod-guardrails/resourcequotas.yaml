@@ -9,8 +9,8 @@
 #
 # Sizing (2026-09-29, active pods at the time): openshift-devspaces 4,
 # agent-office-operator 2 (bursts during operator upgrades), vault 1,
-# haveniq 10, claude-code-agent 3. A pods-only quota does not force
-# requests/limits on pods; only cpu/memory quotas do that.
+# claude-code-agent 3. A pods-only quota does not force requests/limits on
+# pods; only cpu/memory quotas do that.
 #
 # The same cap lands on every NEW project through project-request.yaml.
 # The agent seats already carry their own quota (pods: 60).
@@ -39,16 +39,6 @@ kind: ResourceQuota
 metadata:
   name: pod-count-guardrail
   namespace: vault
-spec:
-  hard:
-    pods: "40"
-    count/jobs.batch: "100"
----
-apiVersion: v1
-kind: ResourceQuota
-metadata:
-  name: pod-count-guardrail
-  namespace: haveniq
 spec:
   hard:
     pods: "40"

@@ -10,7 +10,8 @@ the demo agents. These manifests are no longer applied; they stay here as the wa
 | `monday-ops-reporter` and `supply-chain-ops-gateway` (`supply-chain-ops-gateway.yaml`, `ops-reporter.yaml`) | Morgan's reporting agent and the gateway Suggest founded for it | GitHub repo `monday-ops-reporter-agent-gitops`, Argo CD application, catalog entry, ExternalSecret `supply-chain-ops-gateway-codex-credentials` |
 
 Git bundles of the two deleted GitHub repos are on Dean's Mac in `~/redhat/agent-backups-20261119/`.
-The HavenIQ case worker was retired the same day in `enterprisewebservice/haveniq-support`.
+The HavenIQ case worker was retired the same day. The rest of HavenIQ followed on 26 Dec 2026; the bundle of its
+GitHub repo is in `~/redhat/agent-backups-20261226/`.
 
 ## Bringing `research-gateway` back
 
