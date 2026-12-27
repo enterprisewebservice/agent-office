@@ -104,8 +104,17 @@ or removes one of the four fields, unless the request comes from one of these wr
   narrowest namespace that works.
 - `failurePolicy: Fail`, unlike the other policies here. This rule is an authorization
   boundary, so a rule that cannot be evaluated refuses the write. Every expression reads
-  a field only after checking that it is there, and this query must stay empty:
-  `apiserver_validating_admission_policy_check_total{policy="mcp-caller-key-writers",error_type!="no_error"}`
+  a field only after checking that it is there.
+- `apiserver_validating_admission_policy_check_total{policy="mcp-caller-key-writers"}`
+  counts the writes the rule refused, each once per `enforcement_action`. Kubernetes
+  labels a refusal `error_type="invalid_error"`, the same value an evaluation error
+  gets, so read the number: a rule that failed to evaluate would count every Secret
+  write on the cluster. `error_type=~"compile_error|out_of_budget"` must stay empty.
+- If the rule itself ever fails to evaluate, for example after a Kubernetes upgrade,
+  Secret writes are refused with this policy's name in the error. The way out is the
+  binding: set `validationActions` back to `["Warn", "Audit"]` in git, or, if Argo CD
+  cannot sync, switch off self-heal on the `pod-guardrails` Application and delete the
+  binding. Run the policy's tests against the new version before an upgrade.
 - No break-glass annotation: whoever may write the Secret could set it. An
   administrator is a writer; anyone else asks the platform.
 - Try a write against the rule without changing anything:

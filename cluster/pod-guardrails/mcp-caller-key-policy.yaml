@@ -170,4 +170,4 @@ metadata:
   name: mcp-caller-key-writers
 spec:
   policyName: mcp-caller-key-writers
-  validationActions: ["Warn", "Audit"]
+  validationActions: ["Deny", "Audit"]
