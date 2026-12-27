@@ -13,6 +13,9 @@
 #     `agent-office/data/*`.
 #  5. Bind the `external-secrets` SA in the external-secrets ns to
 #     that policy via a Vault auth role.
+#  6-7. Policy and role `codex-reauth-writer` (the Codex re-auth).
+#  8. Policy and role `external-secrets-seats`: read on one entry,
+#     for the ClusterSecretStore that serves seat namespaces.
 #
 # Uses the root token from the vault-bootstrap-keys Secret created
 # by the init Job. HARDEN-LATER: rotate the root token after this
@@ -162,6 +165,37 @@ spec:
                 bound_service_account_namespaces=rhdh-test,agent-office \
                 policies=codex-reauth-writer \
                 ttl=10m
+
+              # 8. Role for the seats' store. Seat namespaces read
+              # through their own ClusterSecretStore (vault-seats),
+              # which logs in with this role instead of the one from
+              # step 5. Its policy grants read on one entry, the
+              # shared Codex sign-in, so that entry is all an
+              # ExternalSecret in a seat namespace can be given.
+              # Same ESO ServiceAccount: the store, a cluster-scoped
+              # object, is what picks the role.
+              cat > /tmp/eso-seats-policy.hcl <<'HCL'
+              path "agent-office/data/codex-subscription-credentials" {
+                capabilities = ["read"]
+              }
+              HCL
+              vault policy write external-secrets-seats /tmp/eso-seats-policy.hcl
+
+              vault write auth/kubernetes/role/external-secrets-seats \
+                bound_service_account_names=cluster-external-secrets \
+                bound_service_account_namespaces=external-secrets \
+                policies=external-secrets-seats \
+                ttl=24h
+
+              # Read both ESO roles back, so the Job log shows what
+              # Vault holds for them: policy text and bindings, no
+              # secret values.
+              for r in external-secrets external-secrets-seats; do
+                echo "--- policy $r"
+                vault policy read "$r"
+                echo "--- role $r"
+                vault read "auth/kubernetes/role/$r"
+              done
 
               echo "Vault Kubernetes auth + ESO + codex-reauth roles configured."
 ---
