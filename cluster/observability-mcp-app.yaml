@@ -1,0 +1,126 @@
+# ArgoCD Application — two read-only tool servers for reviewing what agents
+# did, published on the governed MCP gateway like every other tool server:
+#
+#   openshift  (prefix ocp_)     Red Hat's MCP server for Red Hat OpenShift:
+#                                pods, pod logs and events in the agents'
+#                                namespaces.
+#   mlflow     (prefix mlflow_)  experiments, runs and traces from the
+#                                OpenShift AI MLflow server
+#                                (mcp-servers/mlflow-tools-mcp).
+#
+# One Application, two sources:
+#   1. Red Hat's Helm chart for the OpenShift MCP server: the install path
+#      the OpenShift 4.22 documentation gives for it (Technology Preview).
+#      OpenShift AI 3.5 can run the same image from an MCPServer resource;
+#      this cluster is on OpenShift AI 3.4, which has no such resource.
+#   2. cluster/observability-mcp in this repository: the gateway routes and
+#      registrations for both servers, and the MLflow tool server itself.
+#
+# Where the chart values differ from the documented install, and why:
+#   * No Route. The only way in is the MCP gateway, so every call passes the
+#     gateway's caller check and its per-server allow-list.
+#   * No cluster-wide `view`. The server's account may read pods, pod logs,
+#     events and pod metrics in the namespaces listed under rbac, nothing
+#     else and nowhere else. A further namespace is one more entry in
+#     extraRoles and one in extraRoleBindings.
+#   * cluster_auth_mode = "kubeconfig". The server always acts as its own
+#     account. At the default (passthrough) it would present whatever arrives
+#     in Authorization to the Kubernetes API, and behind this gateway that is
+#     a gateway caller key, not a cluster token.
+#   * enabled_tools. Five read tools are offered. The image carries many more
+#     (exec, run, delete, node logs ...); none of them is registered.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agent-office-observability-mcp
+  namespace: openshift-gitops
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.openshift.io
+      chart: redhat-openshift-mcp-server
+      targetRevision: "0.3.0"
+      helm:
+        releaseName: ocp-mcp-server
+        values: |
+          fullnameOverride: ocp-mcp-server
+          image:
+            # One fixed build of the 0.4 image, not the moving "0.4" tag.
+            version: "0.4-1790384921"
+          serviceAccount:
+            create: true
+            name: ocp-mcp-server
+          ingress:
+            enabled: false
+          httpRoute:
+            # The route sits beside the registration in git:
+            # cluster/observability-mcp/ocp-mcp-httproute.yaml
+            enabled: false
+          config:
+            log_level: 2
+            read_only: true
+            cluster_auth_mode: kubeconfig
+            toolsets:
+              - core
+            enabled_tools:
+              - pods_list_in_namespace
+              - pods_get
+              - pods_log
+              - pods_top
+              - events_list
+            # Belt and braces: the roles below grant no Secret access, and
+            # the server refuses the kind even if a later role would.
+            denied_resources:
+              - group: ""
+                version: v1
+                kind: Secret
+          rbac:
+            create: true
+            extraRoles:
+              - name: pod-logs
+                namespace: agent-office
+                rules:
+                  - apiGroups: [""]
+                    resources: ["pods", "pods/log", "events"]
+                    verbs: ["get", "list"]
+                  - apiGroups: ["metrics.k8s.io"]
+                    resources: ["pods"]
+                    verbs: ["get", "list"]
+              - name: pod-logs
+                namespace: deanpeterson-agent-workspace
+                rules:
+                  - apiGroups: [""]
+                    resources: ["pods", "pods/log", "events"]
+                    verbs: ["get", "list"]
+                  - apiGroups: ["metrics.k8s.io"]
+                    resources: ["pods"]
+                    verbs: ["get", "list"]
+            extraRoleBindings:
+              - name: pod-logs
+                namespace: agent-office
+                roleRef:
+                  name: pod-logs
+              - name: pod-logs
+                namespace: deanpeterson-agent-workspace
+                roleRef:
+                  name: pod-logs
+    - repoURL: https://github.com/enterprisewebservice/agent-office.git
+      targetRevision: main
+      path: cluster/observability-mcp
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: agent-office
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

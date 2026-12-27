@@ -1,0 +1,26 @@
+# Registers Red Hat's OpenShift MCP server with the gateway broker: its tools
+# appear to governed callers as ocp_pods_list_in_namespace, ocp_pods_get,
+# ocp_pods_log, ocp_pods_top and ocp_events_list. credentialRef is the
+# broker's discovery credential only; the route removes it before the backend
+# (ocp-mcp-httproute.yaml), exactly as it removes a caller's key.
+apiVersion: mcp.kuadrant.io/v1alpha1
+kind: MCPServerRegistration
+metadata:
+  name: openshift
+  labels:
+    app.kubernetes.io/name: ocp-mcp-server
+    app.kubernetes.io/component: registration
+    app.kubernetes.io/managed-by: agent-office-gitops
+  annotations:
+    agentoffice.ai/description: "Read-only: pods, pod logs (current and previous container) and events in the agents' namespaces"
+spec:
+  path: /mcp
+  prefix: ocp_
+  state: Enabled
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    name: ocp-mcp-server-route
+  credentialRef:
+    name: github-mcp-broker-token
+    key: AUTHORIZATION

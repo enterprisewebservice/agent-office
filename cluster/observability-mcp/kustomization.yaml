@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The gateway side of two read-only tool servers for reviewing what agents
+# did, plus one of the servers itself:
+#   * ocp-mcp-*       route and registration for Red Hat's MCP server for
+#                     Red Hat OpenShift. The server comes from Red Hat's Helm
+#                     chart, the other source of the same Application
+#                     (cluster/observability-mcp-app.yaml).
+#   * mlflow-tools-*  the MLflow tool server (mcp-servers/mlflow-tools-mcp),
+#                     its account, route and registration.
+# Image build for the MLflow tool server: build/ (not part of this app).
+#
+# Order for a first rollout:
+#   1. push this directory and mcp-servers/mlflow-tools-mcp;
+#   2. oc apply -f build/build-image.yaml, then oc create -f build/run/taskrun.yaml
+#      (until the image exists, the mlflow-tools-mcp pod waits in ImagePullBackOff);
+#   3. oc apply -f cluster/observability-mcp-app.yaml.
+#
+# Registering a server does not hand its tools to anyone. A caller may use
+# them once its key Secret lists agent-office/openshift or agent-office/mlflow
+# in the annotation agentoffice.ai/mcp-servers (keys that list "*" already
+# may). See cluster/github-mcp/gateway/callers-auth-policy.yaml.
+namespace: agent-office
+resources:
+  - ocp-mcp-httproute.yaml
+  - ocp-mcp-registration.yaml
+  - mlflow-tools-rbac.yaml
+  - mlflow-tools-deployment.yaml
+  - mlflow-tools-service.yaml
+  - mlflow-tools-httproute.yaml
+  - mlflow-tools-registration.yaml

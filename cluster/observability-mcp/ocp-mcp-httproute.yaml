@@ -1,0 +1,42 @@
+# Attaches Red Hat's OpenShift MCP server to the platform's MCP gateway (same
+# shape as seat-triage / ops-metrics). The Service is the one Red Hat's chart
+# creates (cluster/observability-mcp-app.yaml, fullnameOverride ocp-mcp-server).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ocp-mcp-server-route
+  namespace: agent-office
+  labels:
+    app.kubernetes.io/name: ocp-mcp-server
+    app.kubernetes.io/component: backend-route
+    app.kubernetes.io/managed-by: agent-office-gitops
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: mcp-gateway
+      namespace: agent-office
+      sectionName: mcps
+  hostnames:
+    - openshift.mcp.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mcp
+      filters:
+        # The gateway forwards the caller's own key in Authorization (and the
+        # broker's credential on discovery). This backend acts as its own
+        # service account and needs neither, so both stop here. The gateway's
+        # caller check and allow-list run before this filter and still see
+        # the header.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - Authorization
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ocp-mcp-server
+          port: 8080
+          weight: 1

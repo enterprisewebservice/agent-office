@@ -1,0 +1,37 @@
+# The MLflow tool server's identity. It holds no Kubernetes permission of its
+# own: the one binding below is Red Hat's read role for the OpenShift AI
+# MLflow server, in one workspace.
+#
+# The MLflow server is multi-tenant: a workspace is a namespace, and it
+# authorizes every API call for the calling account in the workspace named in
+# X-MLFLOW-WORKSPACE (see cluster/mlflow/rolebindings.yaml).
+# mlflow-operator-mlflow-view is get and list on experiments, datasets and
+# registered models; the edit role is not bound, so nothing here can write.
+#
+# A further workspace is one more RoleBinding like this one in that
+# namespace, plus its name in MLFLOW_WORKSPACES (mlflow-tools-deployment.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mlflow-tools
+  namespace: agent-office
+  labels:
+    app.kubernetes.io/name: mlflow-tools-mcp
+    app.kubernetes.io/managed-by: agent-office-gitops
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mlflow-tools-mlflow-view
+  namespace: agent-office
+  labels:
+    app.kubernetes.io/name: mlflow-tools-mcp
+    app.kubernetes.io/managed-by: agent-office-gitops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mlflow-operator-mlflow-view
+subjects:
+  - kind: ServiceAccount
+    name: mlflow-tools
+    namespace: agent-office

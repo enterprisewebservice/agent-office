@@ -1,0 +1,29 @@
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  generateName: mlflow-tools-mcp-build-
+  namespace: agent-office
+spec:
+  taskRef:
+    name: mlflow-tools-mcp-build
+  serviceAccountName: pipeline
+  # The build writes several GB to the node's disk (buildah with the vfs
+  # driver). The control-plane nodes are schedulable and keep etcd on that
+  # disk, so the build pod stays off them.
+  podTemplate:
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: node-role.kubernetes.io/control-plane
+                  operator: DoesNotExist
+  workspaces:
+    - name: dockerconfig
+      secret:
+        secretName: quay-push-secret
+        items:
+          - key: .dockerconfigjson
+            path: .dockerconfigjson
+    - name: source
+      emptyDir: {}

@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow-tools-mcp
+  labels:
+    app.kubernetes.io/name: mlflow-tools-mcp
+    app.kubernetes.io/component: mcp-server
+    app.kubernetes.io/managed-by: agent-office-gitops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mlflow-tools-mcp
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mlflow-tools-mcp
+        app.kubernetes.io/component: mcp-server
+    spec:
+      serviceAccountName: mlflow-tools
+      imagePullSecrets:
+        - name: quay-pull-secret
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp-server
+          # Built in-cluster from mcp-servers/mlflow-tools-mcp (build/ next to this file).
+          image: quay-quay-quay-test.apps.salamander.aimlworkbench.com/deanpeterson/mlflow-tools-mcp:v0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: mcp
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - { name: PORT, value: "8080" }
+            # The OpenShift AI MLflow server (same address the trace bridge
+            # writes to, cluster/mattermost/bridge). Its certificate comes
+            # from the cluster's service CA, which the pod trusts through its
+            # service account volume.
+            - { name: MLFLOW_URI, value: "https://mlflow.redhat-ods-applications.svc.cluster.local:8443" }
+            # Comma list of workspaces (= namespaces) this server may read.
+            # Each needs its RoleBinding in mlflow-tools-rbac.yaml.
+            - { name: MLFLOW_WORKSPACES, value: agent-office }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
