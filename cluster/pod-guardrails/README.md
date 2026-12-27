@@ -67,6 +67,50 @@ or required node affinity. It leaves alone DaemonSet pods, host-network pods (wh
   disk on `ec-0d-9a-92-a5-6a`, whose etcd fsync p99 sits near 48 ms on a normal day
   against 4 ms and 7 ms on the other two.
 
+## MCP caller keys (added 2026-12-26)
+
+`mcp-caller-key-policy.yaml` holds one more admission policy, `mcp-caller-key-writers`.
+
+The MCP tool gateway (`cluster/github-mcp/gateway/callers-auth-policy.yaml`) accepts a
+Secret from any namespace as a caller key by its label, and reads what the key may call
+from its annotations. That makes four metadata fields an authorization decision, and
+RBAC cannot tell them from the rest of a Secret:
+
+| Field | What it says |
+|---|---|
+| label `agentoffice.ai/mcp-gateway-caller` | this Secret is a caller key |
+| annotation `agentoffice.ai/mcp-servers` | the servers the key may call |
+| annotation `agentoffice.ai/mcp-namespace` | every server registered in that namespace |
+| annotation `agentoffice.ai/mcp-caller` | the name the caller is shown under |
+
+The policy denies a CREATE or UPDATE of a Secret, in any namespace, that adds, changes
+or removes one of the four fields, unless the request comes from one of these writers:
+
+| Writer | Username | Where |
+|---|---|---|
+| External Secrets Operator | `system:serviceaccount:external-secrets:cluster-external-secrets` | `agent-office` |
+| factory-hub seat provisioner | `system:serviceaccount:factory-hub:factory-provisioner` | `<handle>-gitea-token` in `<handle>-agent-workspace` |
+| cluster administrators | group `system:masters`, `system:admin`, `dpeterson`, `system:serviceaccount:claude-code-agent:claude-code-agent` | everywhere |
+
+- A write that leaves the four fields as they were is not checked: a new key value, the
+  30-minute refresh of the GitHub installation token, other labels and annotations, a
+  storage migration. Deleting a key is not checked either.
+- Argo CD's application controller is not a writer. Caller keys reach the cluster as
+  ExternalSecrets, never as Secret manifests in git.
+- A new caller key: an ExternalSecret in `agent-office` whose template carries the label
+  and the annotations (`cluster/github-mcp/externalsecret-installation-token.yaml` is the
+  pattern). One more server for a key that exists: the `grants` table in
+  `callers-auth-policy.yaml`. A new writer: its exact username in the policy, with the
+  narrowest namespace that works.
+- `failurePolicy: Fail`, unlike the other policies here. This rule is an authorization
+  boundary, so a rule that cannot be evaluated refuses the write. Every expression reads
+  a field only after checking that it is there, and this query must stay empty:
+  `apiserver_validating_admission_policy_check_total{policy="mcp-caller-key-writers",error_type!="no_error"}`
+- No break-glass annotation: whoever may write the Secret could set it. An
+  administrator is a writer; anyone else asks the platform.
+- Try a write against the rule without changing anything:
+  `oc annotate secret <name> -n <namespace> agentoffice.ai/mcp-servers=x --overwrite --dry-run=server --as=<username>`
+
 ## What every CronJob in this repo must have
 
 ```yaml

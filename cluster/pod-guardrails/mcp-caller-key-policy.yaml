@@ -1,0 +1,173 @@
+# Admission policy: the fields that make a Secret a caller key of the MCP
+# tool gateway are written by the platform only (Kubernetes
+# ValidatingAdmissionPolicy, CEL).
+#
+# The gateway (cluster/github-mcp/gateway/callers-auth-policy.yaml) accepts
+# a Secret from any namespace as a caller key by its label, and reads what
+# that key may call from its annotations. Four metadata fields are therefore
+# an authorization decision:
+#   label       agentoffice.ai/mcp-gateway-caller   this Secret is a caller key
+#   annotation  agentoffice.ai/mcp-servers          the servers it may call
+#   annotation  agentoffice.ai/mcp-namespace        every server registered there
+#   annotation  agentoffice.ai/mcp-caller           the name the caller is shown under
+# RBAC decides who may write a Secret. It cannot tell these four fields from
+# the rest of the object. This policy does.
+#
+# What is denied: CREATE or UPDATE of a Secret, in any namespace, that adds,
+# changes or removes one of the four fields, unless the request comes from
+# one of the writers below. The annotations are covered on Secrets without
+# the label as well, so the label and the annotations always come from the
+# same kind of writer.
+#
+# What is never touched:
+#   - a write that leaves the four fields as they were: a new key value,
+#     other labels and annotations, the periodic refresh of a generated
+#     token, a storage migration
+#   - DELETE
+#   - every Secret that carries none of the four fields
+#
+# Writers. Each is an exact username, and a controller is allowed only in
+# the place where the platform alone decides what it writes:
+#   - External Secrets Operator, in agent-office (where the platform's
+#     ExternalSecrets for caller keys live)
+#   - the factory-hub seat provisioner, for <handle>-gitea-token in a
+#     <handle>-agent-workspace namespace
+#   - cluster administrators working by hand: the group system:masters and
+#     the three named identities
+# Argo CD's application controller is not a writer: caller keys reach the
+# cluster as ExternalSecrets, never as Secret manifests in git.
+#
+# A new caller key: an ExternalSecret in agent-office whose template carries
+# the label and the annotations, as cluster/github-mcp/
+# externalsecret-installation-token.yaml does. One more server for a key
+# that exists: the `grants` table in callers-auth-policy.yaml. A new writer:
+# add its exact username below, with the narrowest namespace that works.
+#
+# failurePolicy is Fail on purpose, unlike no-pins-to-control-plane. That
+# rule guards against a mistake; this one is an authorization boundary, so a
+# rule that cannot be evaluated must not let the write through. The price is
+# that an evaluation error would refuse Secret writes, so every expression
+# is total: a field is read only after has() or `in` confirmed it, oldObject
+# only on UPDATE, and nothing walks a list taken from the object.
+#
+# There is no break-glass annotation: whoever may write the Secret could set
+# it. An administrator is a writer; anyone else asks the platform.
+#
+# Try a write against the rule without changing anything (server dry run):
+#   oc annotate secret <name> -n <namespace> agentoffice.ai/mcp-servers=x \
+#     --overwrite --dry-run=server --as=<username>
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: mcp-caller-key-writers
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["secrets"]
+  matchConditions:
+    # true when the Secret carries one of the four fields before or after
+    # the write; every other Secret write stops here
+    - name: carries-a-caller-key-field
+      expression: >-
+        (has(object.metadata.labels) &&
+          'agentoffice.ai/mcp-gateway-caller' in object.metadata.labels) ||
+        (has(object.metadata.annotations) && (
+          'agentoffice.ai/mcp-servers' in object.metadata.annotations ||
+          'agentoffice.ai/mcp-namespace' in object.metadata.annotations ||
+          'agentoffice.ai/mcp-caller' in object.metadata.annotations)) ||
+        (request.operation == 'UPDATE' && (
+          (has(oldObject.metadata.labels) &&
+            'agentoffice.ai/mcp-gateway-caller' in oldObject.metadata.labels) ||
+          (has(oldObject.metadata.annotations) && (
+            'agentoffice.ai/mcp-servers' in oldObject.metadata.annotations ||
+            'agentoffice.ai/mcp-namespace' in oldObject.metadata.annotations ||
+            'agentoffice.ai/mcp-caller' in oldObject.metadata.annotations))))
+  variables:
+    # The four fields after and before the write, one list entry each:
+    # '' when the field is absent, 'x=<value>' when it is present, so that
+    # "absent" and "present but empty" stay different.
+    - name: after
+      expression: >-
+        [
+          has(object.metadata.labels) && 'agentoffice.ai/mcp-gateway-caller' in object.metadata.labels
+            ? 'x=' + object.metadata.labels['agentoffice.ai/mcp-gateway-caller'] : '',
+          has(object.metadata.annotations) && 'agentoffice.ai/mcp-servers' in object.metadata.annotations
+            ? 'x=' + object.metadata.annotations['agentoffice.ai/mcp-servers'] : '',
+          has(object.metadata.annotations) && 'agentoffice.ai/mcp-namespace' in object.metadata.annotations
+            ? 'x=' + object.metadata.annotations['agentoffice.ai/mcp-namespace'] : '',
+          has(object.metadata.annotations) && 'agentoffice.ai/mcp-caller' in object.metadata.annotations
+            ? 'x=' + object.metadata.annotations['agentoffice.ai/mcp-caller'] : ''
+        ]
+    - name: before
+      expression: >-
+        request.operation != 'UPDATE' ? ['', '', '', ''] : [
+          has(oldObject.metadata.labels) && 'agentoffice.ai/mcp-gateway-caller' in oldObject.metadata.labels
+            ? 'x=' + oldObject.metadata.labels['agentoffice.ai/mcp-gateway-caller'] : '',
+          has(oldObject.metadata.annotations) && 'agentoffice.ai/mcp-servers' in oldObject.metadata.annotations
+            ? 'x=' + oldObject.metadata.annotations['agentoffice.ai/mcp-servers'] : '',
+          has(oldObject.metadata.annotations) && 'agentoffice.ai/mcp-namespace' in oldObject.metadata.annotations
+            ? 'x=' + oldObject.metadata.annotations['agentoffice.ai/mcp-namespace'] : '',
+          has(oldObject.metadata.annotations) && 'agentoffice.ai/mcp-caller' in oldObject.metadata.annotations
+            ? 'x=' + oldObject.metadata.annotations['agentoffice.ai/mcp-caller'] : ''
+        ]
+    - name: changed
+      expression: >-
+        variables.after != variables.before
+    - name: fieldNames
+      expression: >-
+        ['label agentoffice.ai/mcp-gateway-caller', 'annotation agentoffice.ai/mcp-servers',
+         'annotation agentoffice.ai/mcp-namespace', 'annotation agentoffice.ai/mcp-caller']
+    - name: requester
+      expression: >-
+        has(request.userInfo.username) ? request.userInfo.username : ''
+    - name: secretNamespace
+      expression: >-
+        has(request.namespace) ? request.namespace : ''
+    - name: secretName
+      expression: >-
+        has(object.metadata.name) ? object.metadata.name : ''
+    # cluster administrators working by hand
+    - name: clusterAdmin
+      expression: >-
+        variables.requester in ['system:admin', 'dpeterson',
+          'system:serviceaccount:claude-code-agent:claude-code-agent'] ||
+        (has(request.userInfo.groups) && 'system:masters' in request.userInfo.groups)
+    # External Secrets Operator, only where the platform's ExternalSecrets live
+    - name: externalSecrets
+      expression: >-
+        variables.requester == 'system:serviceaccount:external-secrets:cluster-external-secrets' &&
+        variables.secretNamespace == 'agent-office'
+    # the factory-hub seat provisioner, only for a seat's own key
+    - name: seatProvisioner
+      expression: >-
+        variables.requester == 'system:serviceaccount:factory-hub:factory-provisioner' &&
+        variables.secretNamespace.endsWith('-agent-workspace') &&
+        variables.secretName.endsWith('-gitea-token')
+  validations:
+    - expression: >-
+        !variables.changed ||
+        variables.clusterAdmin || variables.externalSecrets || variables.seatProvisioner
+      messageExpression: >-
+        'Secret ' + variables.secretNamespace + '/' + variables.secretName + ': this write changes ' +
+        [0, 1, 2, 3].filter(i, variables.after[i] != variables.before[i])
+          .map(i, variables.fieldNames[i]).join(', ') +
+        '. These fields decide what a key may call through the MCP tool gateway, and only the platform writes them' +
+        ' (requester: ' + variables.requester + '). Ask the platform for the key or the grant.'
+      message: >-
+        This write adds, changes or removes the label agentoffice.ai/mcp-gateway-caller or one of the
+        annotations agentoffice.ai/mcp-servers, agentoffice.ai/mcp-namespace, agentoffice.ai/mcp-caller.
+        These fields decide what a key may call through the MCP tool gateway, and only the platform
+        writes them. Ask the platform for the key or the grant.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: mcp-caller-key-writers
+spec:
+  policyName: mcp-caller-key-writers
+  validationActions: ["Warn", "Audit"]

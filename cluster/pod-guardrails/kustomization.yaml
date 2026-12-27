@@ -12,5 +12,7 @@ resources:
   - cronjob-policy.yaml
   # admission policy: no pod pinned to a control-plane node outside platform namespaces
   - control-plane-pin-policy.yaml
+  # admission policy: the MCP gateway's caller-key fields are written by the platform only
+  - mcp-caller-key-policy.yaml
   # the Pipelines pruner, declared with the operator's default values
   - tektonconfig-pruner.yaml
