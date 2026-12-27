@@ -9,3 +9,4 @@ kind: Kustomization
 resources:
   - kubernetes-auth-config-job.yaml
   - clustersecretstore.yaml
+  - clustersecretstore-seats.yaml
