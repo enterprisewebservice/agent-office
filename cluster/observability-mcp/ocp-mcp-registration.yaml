@@ -24,6 +24,17 @@ spec:
   path: /mcp
   prefix: ocp_
   state: Enabled
+  # hint and tags describe this server to the gateway's discover_tools and
+  # filter_tools_by_tags tools. The tags name the toolsets switched on in
+  # cluster/observability-mcp-app.yaml, and they must change with them: this
+  # server announces tools/list_changed, so the gateway's broker (0.7.1)
+  # lists its tools once and then waits for a notification. A restarted pod
+  # has no session with the broker and cannot notify it, so the broker keeps
+  # the old list until this registration changes in hint, tags or category.
+  hint: "Read-only view of the agents' namespaces: pods, pod logs, pod metrics and events, plus the logs Loki keeps. A Loki query must select kubernetes_namespace_name."
+  tags:
+    - core
+    - observability/logs
   targetRef:
     group: gateway.networking.k8s.io
     kind: HTTPRoute
