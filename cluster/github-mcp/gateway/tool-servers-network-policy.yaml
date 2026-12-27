@@ -1,0 +1,65 @@
+# Only the MCP gateway may open connections to the tool servers registered
+# with it in this namespace.
+#
+# The gateway checks a caller's key and its per-server allow-list. The tool
+# servers themselves do not: each answers whoever reaches its port and acts
+# with a credential of its own (the accept-proxy sidecar of github-mcp-server
+# adds the GitHub App token to every request; projectboard-mcp holds the same
+# token; the others act as their service accounts). Without this policy any
+# pod in the cluster can call the tools at the Services directly, with no key,
+# and the allow-list is no limit.
+#
+# Two parts of the gateway connect, and nothing else did between 19 Nov and
+# 26 Dec 2026 according to the servers' own access logs:
+#   * the broker (app.kubernetes.io/name: mcp-gateway) discovers the tools
+#     straight at each Service;
+#   * the gateway's proxy pods (gateway.networking.k8s.io/gateway-name:
+#     mcp-gateway) carry the callers' tool calls.
+# The kubelet's probes come from the pod's own node, which OVN-Kubernetes
+# always lets through. In the two pods with an accept-proxy sidecar the
+# server's own port 8082 is closed to other pods too; the sidecar reaches it
+# inside the pod.
+#
+# A tool server added to this namespace is NOT covered until its
+# app.kubernetes.io/name is added to the list. Not in the list on purpose:
+#   * the two servers of cluster/observability-mcp, which carry their own
+#     policy;
+#   * the newsroom server (namespace nl2sql), which checks a token of its own
+#     and has other callers;
+#   * the two HavenIQ servers (namespace haveniq), whose rule sits with their
+#     manifests because their own voice worker calls them too.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-tool-servers-gateway-only
+  namespace: agent-office
+  labels:
+    app.kubernetes.io/name: mcp-gateway
+    app.kubernetes.io/component: network-policy
+    app.kubernetes.io/managed-by: agent-office-gitops
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - gitea-mcp-server
+          - github-mcp-server
+          - golden-path-probe
+          - ops-metrics
+          - projectboard-mcp
+          - runtab-support-mcp
+          - seat-triage-mcp
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-gateway
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: mcp-gateway
+      ports:
+        - protocol: TCP
+          port: 8080

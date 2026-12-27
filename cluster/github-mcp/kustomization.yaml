@@ -56,5 +56,8 @@ resources:
   - gateway/authorino-tls-envoyfilter.yaml
   - gateway/mcp-deny-as-jsonrpc-envoyfilter.yaml
   - gateway/callers-auth-policy.yaml
+  # Only the gateway's own pods may reach the tool servers in this namespace;
+  # without it the caller check above can be walked around inside the cluster.
+  - gateway/tool-servers-network-policy.yaml
   # Public hostname for IDEs on laptops (same listener, same policies).
   - gateway/mcp-gateway-external-route.yaml
