@@ -1,0 +1,44 @@
+# Only the MCP gateway may open connections to the two tool servers.
+#
+# Both servers answer whoever reaches port 8080 and act as their own service
+# account, whoever calls. The gateway's caller keys and per-server allow-list
+# are therefore a limit only if nothing else can reach the pods. Without this
+# policy any pod in the cluster can call the tools at the Services directly.
+#
+# Two parts of the gateway connect:
+#   * the broker (app.kubernetes.io/name: mcp-gateway) discovers the tools
+#     straight at each Service;
+#   * the gateway's proxy pods (gateway.networking.k8s.io/gateway-name:
+#     mcp-gateway) carry the callers' tool calls through the two HTTPRoutes.
+# The kubelet's probes come from the pod's own node, which OVN-Kubernetes
+# always lets through. The image build's pods carry the same name label, so
+# the rule covers them too; they accept no connections anyway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: observability-mcp-gateway-only
+  namespace: agent-office
+  labels:
+    app.kubernetes.io/component: network-policy
+    app.kubernetes.io/managed-by: agent-office-gitops
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - redhat-openshift-mcp-server
+          - mlflow-tools-mcp
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-gateway
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: mcp-gateway
+      ports:
+        - protocol: TCP
+          port: 8080

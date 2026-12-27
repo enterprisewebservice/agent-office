@@ -20,6 +20,10 @@ kind: Kustomization
 # them once its key Secret lists agent-office/openshift or agent-office/mlflow
 # in the annotation agentoffice.ai/mcp-servers (keys that list "*" already
 # may). See cluster/github-mcp/gateway/callers-auth-policy.yaml.
+#
+# network-policy.yaml lets only the gateway's own pods reach the two servers.
+# Without it any pod in the cluster could call the tools at the Services
+# directly and the allow-list would be no limit.
 namespace: agent-office
 resources:
   - ocp-mcp-httproute.yaml
@@ -29,3 +33,4 @@ resources:
   - mlflow-tools-service.yaml
   - mlflow-tools-httproute.yaml
   - mlflow-tools-registration.yaml
+  - network-policy.yaml

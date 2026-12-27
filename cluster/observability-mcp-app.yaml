@@ -17,8 +17,10 @@
 #      registrations for both servers, and the MLflow tool server itself.
 #
 # Where the chart values differ from the documented install, and why:
-#   * No Route. The only way in is the MCP gateway, so every call passes the
-#     gateway's caller check and its per-server allow-list.
+#   * No Route, and a NetworkPolicy that admits only the gateway's pods
+#     (cluster/observability-mcp/network-policy.yaml). The only way in is
+#     the MCP gateway, so every call passes the gateway's caller check and
+#     its per-server allow-list.
 #   * No cluster-wide `view`. The server's account may read pods, pod logs,
 #     events and pod metrics in the namespaces listed under rbac, nothing
 #     else and nowhere else. A further namespace is one more entry in

@@ -26,9 +26,10 @@ spec:
             value: /mcp
       filters:
         # The backend acts as its own service account towards MLflow and
-        # reads no Authorization header, so the caller's key and the broker's
-        # discovery credential stop at the gateway. The gateway's caller check
-        # and allow-list run before this filter and still see the header.
+        # reads no Authorization header, so the caller's key stops at the
+        # gateway. The gateway's caller check and allow-list run before this
+        # filter and still see the header. (The broker's discovery does not
+        # pass this route: it goes straight to the Service.)
         - type: RequestHeaderModifier
           requestHeaderModifier:
             remove:

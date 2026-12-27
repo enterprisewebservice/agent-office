@@ -1,8 +1,9 @@
 # Registers the MLflow tool server with the gateway broker: tools appear to
 # governed callers as mlflow_list_experiments, mlflow_search_traces,
-# mlflow_get_trace and mlflow_search_runs. credentialRef is the broker's
-# discovery credential only; the route removes it before the backend
-# (mlflow-tools-httproute.yaml).
+# mlflow_get_trace and mlflow_search_runs. No credentialRef: the broker
+# discovers the tools straight at the Service, not through the route, and
+# this server reads no credential from a request, so a discovery credential
+# would be sent for nothing.
 apiVersion: mcp.kuadrant.io/v1alpha1
 kind: MCPServerRegistration
 metadata:
@@ -21,6 +22,3 @@ spec:
     group: gateway.networking.k8s.io
     kind: HTTPRoute
     name: mlflow-tools-mcp-route
-  credentialRef:
-    name: github-mcp-broker-token
-    key: AUTHORIZATION

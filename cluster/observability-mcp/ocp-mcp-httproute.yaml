@@ -25,11 +25,12 @@ spec:
             type: PathPrefix
             value: /mcp
       filters:
-        # The gateway forwards the caller's own key in Authorization (and the
-        # broker's credential on discovery). This backend acts as its own
-        # service account and needs neither, so both stop here. The gateway's
-        # caller check and allow-list run before this filter and still see
-        # the header.
+        # The gateway forwards the caller's own key in Authorization on a
+        # tool call. This backend acts as its own service account and has no
+        # use for it, so it stops here. The gateway's caller check and
+        # allow-list run before this filter and still see the header. (The
+        # broker's discovery does not pass this route: it goes straight to
+        # the Service.)
         - type: RequestHeaderModifier
           requestHeaderModifier:
             remove:

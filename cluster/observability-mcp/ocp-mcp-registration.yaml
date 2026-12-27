@@ -1,8 +1,9 @@
 # Registers Red Hat's OpenShift MCP server with the gateway broker: its tools
 # appear to governed callers as ocp_pods_list_in_namespace, ocp_pods_get,
-# ocp_pods_log, ocp_pods_top and ocp_events_list. credentialRef is the
-# broker's discovery credential only; the route removes it before the backend
-# (ocp-mcp-httproute.yaml), exactly as it removes a caller's key.
+# ocp_pods_log, ocp_pods_top and ocp_events_list. No credentialRef: the
+# broker discovers the tools straight at the Service, not through the route,
+# and this server takes no credential from a request (cluster_auth_mode =
+# "kubeconfig"), so a discovery credential would be sent for nothing.
 apiVersion: mcp.kuadrant.io/v1alpha1
 kind: MCPServerRegistration
 metadata:
@@ -21,6 +22,3 @@ spec:
     group: gateway.networking.k8s.io
     kind: HTTPRoute
     name: ocp-mcp-server-route
-  credentialRef:
-    name: github-mcp-broker-token
-    key: AUTHORIZATION
