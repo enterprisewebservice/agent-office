@@ -9,6 +9,21 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   size: 1x.demo
+  # Loki keeps nothing for ever. Without this it kept everything: 5 GB from
+  # 30 Sep to 26 Dec 2026. 14 days for the demo's signals; 30 days for what
+  # the agents write and for the MCP gateway's record of their tool calls,
+  # which together are a few hundred lines an hour.
+  limits:
+    global:
+      retention:
+        days: 14
+        streams:
+          - selector: '{kubernetes_container_name="openclaw"}'
+            priority: 1
+            days: 30
+          - selector: '{kubernetes_namespace_name="agent-office"}'
+            priority: 1
+            days: 30
   storage:
     schemas:
       - version: v13

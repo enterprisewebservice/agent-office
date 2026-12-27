@@ -7,6 +7,20 @@
 # Loki is for the demo's signals, not for history: include containers, not
 # namespaces, and widen this list, the collector memory and the LokiStack size
 # together.
+#
+# Second purpose since 26 Dec 2026: what the agents themselves write (input
+# agent-gateways). Measured on 26 Dec 2026 over 24 hours, per source:
+#   five agent gateways together        7,169 lines   (collected: this input)
+#   the MCP gateway's two proxies         436 lines   (collected: one line per tool call)
+#   Authorino                             980 lines   (collected: who was refused)
+#   the MCP gateway's broker       about 120,000 lines, one repeated error (left out)
+#   each tool server             9,000 to 22,000 lines, 97% discovery pings (left out)
+#   the operator                       18,197 lines of reconcile chatter (left out)
+#   the model desk                     14,400 probe lines (left out)
+#   the chat bridge                     1,432 identical lines (left out)
+# What an agent asked and answered belongs in its OpenTelemetry record, not in
+# a log; the logs add the agent's own errors and the gateway's independent
+# count of its tool calls.
 apiVersion: observability.openshift.io/v1
 kind: ClusterLogForwarder
 metadata:
@@ -59,6 +73,30 @@ spec:
           # the MCP gateway's data plane (agents' tool calls), not the agents
           - namespace: agent-office
             container: istio-proxy
+    # What the agents themselves write: every agent gateway the operator runs,
+    # in any namespace, found by the operator's own labels, so a newly hired
+    # agent is covered without a change here. Only the agent's own container;
+    # its credential-sync sidecar says nothing about the work.
+    - name: agent-gateways
+      type: application
+      application:
+        tuning:
+          rateLimitPerContainer:
+            maxRecordsPerSecond: 200
+        selector:
+          matchLabels:
+            app.kubernetes.io/component: agent-gateway
+            app.kubernetes.io/managed-by: agent-office-operator
+        includes:
+          - container: openclaw
+  filters:
+    # An agent's line is about 190 bytes. The pod's annotations and the
+    # namespace's labels, which the collector attaches to every record, are
+    # eight times that, and nothing reads them from Loki.
+    - name: lean-records
+      type: prune
+      prune:
+        in: [.kubernetes.annotations, .kubernetes.namespace_labels]
   outputs:
     - name: default-lokistack
       type: lokiStack
@@ -82,4 +120,8 @@ spec:
   pipelines:
     - name: application-logs
       inputRefs: [demo-namespaces]
+      outputRefs: [default-lokistack]
+    - name: agent-logs
+      inputRefs: [agent-gateways]
+      filterRefs: [lean-records]
       outputRefs: [default-lokistack]
