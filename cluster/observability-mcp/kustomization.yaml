@@ -29,6 +29,7 @@ kind: Kustomization
 namespace: agent-office
 resources:
   - ocp-mcp-httproute.yaml
+  - ocp-mcp-schema-filter-config.yaml
   - ocp-mcp-registration.yaml
   - mlflow-tools-rbac.yaml
   - mlflow-tools-deployment.yaml

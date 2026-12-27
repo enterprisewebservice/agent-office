@@ -40,5 +40,10 @@ spec:
             matchLabels:
               gateway.networking.k8s.io/gateway-name: mcp-gateway
       ports:
+        # the MLflow tool server, and the OpenShift tool server's own port
         - protocol: TCP
           port: 8080
+        # the OpenShift tool server's schema-filter sidecar, which is where
+        # its Service sends the gateway
+        - protocol: TCP
+          port: 8081

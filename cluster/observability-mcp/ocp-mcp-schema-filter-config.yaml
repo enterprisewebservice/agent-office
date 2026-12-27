@@ -1,0 +1,61 @@
+# nginx config for the schema-filter sidecar of the OpenShift tool server
+# (the container is declared in cluster/observability-mcp-app.yaml).
+#
+# Why it exists: the gateway's broker (0.7.1) checks every tool before it
+# publishes it, and rejects a tool whose output schema gives a property's
+# type as an array of names ("type": ["null", "array"]). The three Loki
+# tools of Red Hat's observability toolset do exactly that, so the broker
+# published the server's five other tools and dropped them. The broker
+# accepts such schemas from 1.1 on.
+#
+# What it does: one thing. In what the server answers, the key
+# "outputSchema" gets another name. The broker and its callers then see the
+# tools without a declared output schema, which the MCP specification
+# allows, and the broker's check passes. Tool calls and their results pass
+# through unchanged. Same pattern as the accept-proxy sidecars of
+# github-mcp-server and gitea-mcp-server.
+#
+# Remove the sidecar and this file once the gateway is 1.1 or later; until
+# then leaving it in place does no harm.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ocp-mcp-schema-filter
+  namespace: agent-office
+  labels:
+    app.kubernetes.io/name: ocp-mcp-server
+    app.kubernetes.io/component: schema-filter
+    app.kubernetes.io/managed-by: agent-office-gitops
+data:
+  nginx.conf: |
+    # Self-contained: every writable path points at /tmp (an emptyDir), so
+    # the container runs with a random OpenShift UID.
+    pid /tmp/nginx.pid;
+    worker_processes 1;
+    error_log /dev/stderr warn;
+    events { worker_connections 1024; }
+    http {
+      client_body_temp_path /tmp/cbt;
+      proxy_temp_path        /tmp/pt;
+      fastcgi_temp_path      /tmp/fct;
+      uwsgi_temp_path        /tmp/ut;
+      scgi_temp_path         /tmp/st;
+      access_log /dev/stdout;
+      server {
+        listen 8081;
+        location / {
+          proxy_pass http://127.0.0.1:8080;
+          proxy_http_version 1.1;
+          proxy_set_header Connection "";
+          # The filter needs the answer uncompressed.
+          proxy_set_header Accept-Encoding "";
+          # Stream SSE answers straight through.
+          proxy_buffering off;
+          proxy_read_timeout 3600s;
+          proxy_send_timeout 3600s;
+          sub_filter_types text/event-stream application/json;
+          sub_filter_once off;
+          sub_filter '"outputSchema":' '"_outputSchema":';
+        }
+      }
+    }

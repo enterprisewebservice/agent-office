@@ -30,12 +30,15 @@
 #     account. At the default (passthrough) it would present whatever arrives
 #     in Authorization to the Kubernetes API, and behind this gateway that is
 #     a gateway caller key, not a cluster token.
-#   * enabled_tools. The server offers eight read tools: five for the
-#     Kubernetes API and three for Loki. The image carries many more (exec,
-#     run, delete, node logs ...); none of them is registered. Of the eight,
-#     the gateway's broker (0.7.1) passes on the five and rejects the three
-#     Loki tools for the form of their output schema; see
-#     cluster/observability-mcp/ocp-mcp-registration.yaml.
+#   * enabled_tools. Eight read tools are offered: five for the Kubernetes
+#     API and three for Loki. The image carries many more (exec, run, delete,
+#     node logs ...); none of them is registered.
+#   * A schema-filter sidecar. The gateway's broker (0.7.1) rejects the
+#     three Loki tools for the form of their output schema. The sidecar
+#     renames one key in the server's answers so the broker publishes them;
+#     see cluster/observability-mcp/ocp-mcp-schema-filter-config.yaml. The
+#     Service points at the sidecar, through the chart's own targetPort
+#     setting for proxy sidecars.
 #   * Stored logs. The observability/logs toolset (Red Hat's rhobs/obs-mcp,
 #     part of this image) asks the LokiStack gateway with the server's own
 #     token, at a fixed address for the application tenant. The gateway
@@ -74,6 +77,49 @@ spec:
             # The route sits beside the registration in git:
             # cluster/observability-mcp/ocp-mcp-httproute.yaml
             enabled: false
+          service:
+            # Callers reach the schema filter (the sidecar below), not the
+            # server's own port 8080.
+            targetPort: filtered
+          extraVolumes:
+            - name: schema-filter-config
+              configMap:
+                name: ocp-mcp-schema-filter
+            - name: schema-filter-tmp
+              emptyDir: {}
+          extraContainers:
+            # Its config and the reason for it:
+            # cluster/observability-mcp/ocp-mcp-schema-filter-config.yaml.
+            # The config is read at start: after changing it, restart the pod.
+            - name: schema-filter
+              image: registry.access.redhat.com/ubi9/nginx-124:latest
+              command: ["nginx", "-g", "daemon off;"]
+              ports:
+                - name: filtered
+                  containerPort: 8081
+                  protocol: TCP
+              readinessProbe:
+                tcpSocket:
+                  port: filtered
+                periodSeconds: 10
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: schema-filter-config
+                  mountPath: /etc/nginx/nginx.conf
+                  subPath: nginx.conf
+                  readOnly: true
+                - name: schema-filter-tmp
+                  mountPath: /tmp
           config:
             log_level: 2
             read_only: true

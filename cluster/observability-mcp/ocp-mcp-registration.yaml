@@ -1,15 +1,14 @@
 # Registers Red Hat's OpenShift MCP server with the gateway broker: its tools
 # appear to governed callers as ocp_pods_list_in_namespace, ocp_pods_get,
-# ocp_pods_log, ocp_pods_top and ocp_events_list.
+# ocp_pods_log, ocp_pods_top, ocp_events_list and, for the logs Loki keeps,
+# ocp_loki_label_names, ocp_loki_label_values and ocp_loki_query_range.
 #
-# The server also offers three tools for the logs Loki keeps
-# (loki_label_names, loki_label_values, loki_query_range), and they work in
-# the server. This gateway's broker (0.7.1) does not pass them on: it
-# rejects a tool whose output schema gives a property's type as an array of
-# names ("type": ["null", "array"]). The broker accepts that from 1.1 on.
-# Once they appear: a Loki query must name the namespace, and one stored
-# record is about 3 KB of JSON around a short message. This form returns the
-# messages only:
+# The three Loki tools pass this gateway's broker (0.7.1) only because the
+# server's schema-filter sidecar hides their output schema; see
+# ocp-mcp-schema-filter-config.yaml.
+#
+# A Loki query must name the namespace, and one stored record is about 3 KB
+# of JSON around a short message. This form returns the messages only:
 #   {kubernetes_namespace_name="agent-office"} | json message
 #     | line_format "{{.message}}" | drop message
 #
@@ -25,7 +24,7 @@ metadata:
     app.kubernetes.io/component: registration
     app.kubernetes.io/managed-by: agent-office-gitops
   annotations:
-    agentoffice.ai/description: "Read-only: pods, pod logs (current and previous container) and events in the agents' namespaces"
+    agentoffice.ai/description: "Read-only: pods, pod logs (current and previous container), events and the logs Loki keeps, in the agents' namespaces"
 spec:
   path: /mcp
   prefix: ocp_
@@ -40,7 +39,7 @@ spec:
   # whenever the registration's credential changes, and this credential is
   # renewed every 30 minutes. So the tool list is never more than about half
   # an hour behind, as for the other servers that carry it.
-  hint: "Read-only view of the agents' namespaces: pods, pod logs, pod metrics and events."
+  hint: "Read-only view of the agents' namespaces: pods, pod logs, pod metrics and events, plus the logs Loki keeps. A Loki query must select kubernetes_namespace_name."
   targetRef:
     group: gateway.networking.k8s.io
     kind: HTTPRoute
