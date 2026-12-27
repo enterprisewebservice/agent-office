@@ -17,6 +17,10 @@
 #     registered THERE is allowed, so a seat's own registrations need no
 #     policy change). Rotation is safe: operator >= v1.7.46 re-renders the
 #     header from the Secret and Authorino watches the same Secret.
+#   * A grant for one key can also be made in this file (the `grants` table
+#     in the rule below): it is in git, and a change here makes Authorino
+#     read every key's annotations again, which a changed annotation alone
+#     does not do.
 #   * Front section `mcp` — AUTHENTICATION only. Tool names are not yet in
 #     the headers when the auth filter runs (the router sets them from the
 #     JSON-RPC body later), so this hop answers one question: is this a
@@ -121,6 +125,17 @@ spec:
 
             # any server registered in the caller's own namespace
             allow { home != ""; startswith(server, sprintf("%s/", [home])) }
+
+            # grants made here, in git, on top of what a key lists itself.
+            # Keyed by the key Secret's own <namespace>/<name>, which nobody
+            # outside that namespace can imitate. A seat's provisioner
+            # rewrites the key's own list; it does not touch this.
+            grants := {
+              "deanpeterson-agent-workspace/deanpeterson-gitea-token": {"agent-office/openshift", "agent-office/mlflow"},
+            }
+            meta := object.get(input.auth.identity, "metadata", {})
+            key := sprintf("%s/%s", [object.get(meta, "namespace", ""), object.get(meta, "name", "")])
+            allow { grants[key][server] }
     response:
       unauthenticated:
         code: 401
