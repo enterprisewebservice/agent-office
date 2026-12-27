@@ -30,9 +30,12 @@
 #     account. At the default (passthrough) it would present whatever arrives
 #     in Authorization to the Kubernetes API, and behind this gateway that is
 #     a gateway caller key, not a cluster token.
-#   * enabled_tools. Eight read tools are offered: five for the Kubernetes
-#     API and three for Loki. The image carries many more (exec, run, delete,
-#     node logs ...); none of them is registered.
+#   * enabled_tools. The server offers eight read tools: five for the
+#     Kubernetes API and three for Loki. The image carries many more (exec,
+#     run, delete, node logs ...); none of them is registered. Of the eight,
+#     the gateway's broker (0.7.1) passes on the five and rejects the three
+#     Loki tools for the form of their output schema; see
+#     cluster/observability-mcp/ocp-mcp-registration.yaml.
 #   * Stored logs. The observability/logs toolset (Red Hat's rhobs/obs-mcp,
 #     part of this image) asks the LokiStack gateway with the server's own
 #     token, at a fixed address for the application tenant. The gateway
