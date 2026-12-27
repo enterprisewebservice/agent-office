@@ -15,6 +15,8 @@ kind: Kustomization
 #   2. oc apply -f build/build-image.yaml, then oc create -f build/run/taskrun.yaml
 #      (until the image exists, the mlflow-tools-mcp pod waits in ImagePullBackOff);
 #   3. oc apply -f cluster/observability-mcp-app.yaml.
+# A later change to the chart values in that file needs step 3 again: the
+# Application object itself is applied by hand.
 #
 # Registering a server does not hand its tools to anyone. A caller may use
 # them once its key Secret lists agent-office/openshift or agent-office/mlflow

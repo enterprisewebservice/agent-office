@@ -3,7 +3,8 @@
 #
 #   openshift  (prefix ocp_)     Red Hat's MCP server for Red Hat OpenShift:
 #                                pods, pod logs and events in the agents'
-#                                namespaces.
+#                                namespaces, and the logs Loki keeps for
+#                                them.
 #   mlflow     (prefix mlflow_)  experiments, runs and traces from the
 #                                OpenShift AI MLflow server
 #                                (mcp-servers/mlflow-tools-mcp).
@@ -29,8 +30,18 @@
 #     account. At the default (passthrough) it would present whatever arrives
 #     in Authorization to the Kubernetes API, and behind this gateway that is
 #     a gateway caller key, not a cluster token.
-#   * enabled_tools. Five read tools are offered. The image carries many more
-#     (exec, run, delete, node logs ...); none of them is registered.
+#   * enabled_tools. Eight read tools are offered: five for the Kubernetes
+#     API and three for Loki. The image carries many more (exec, run, delete,
+#     node logs ...); none of them is registered.
+#   * Stored logs. The observability/logs toolset (Red Hat's rhobs/obs-mcp,
+#     part of this image) asks the LokiStack gateway with the server's own
+#     token, at a fixed address for the application tenant. The gateway
+#     answers only for namespaces where the account holds Red Hat's
+#     cluster-logging-application-view role, and only when the query names
+#     the namespace, e.g. {kubernetes_namespace_name="agent-office"}. Loki
+#     holds what the ClusterLogForwarder collects
+#     (cluster/logging/clusterlogforwarder.yaml), which is far from every
+#     pod's log.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -66,12 +77,28 @@ spec:
             cluster_auth_mode: kubeconfig
             toolsets:
               - core
+              - observability/logs
             enabled_tools:
               - pods_list_in_namespace
               - pods_get
               - pods_log
               - pods_top
               - events_list
+              # The toolset's fourth tool, loki_list_instances, stays off: it
+              # lists LokiStack objects cluster-wide, and the address is
+              # fixed below.
+              - loki_label_names
+              - loki_label_values
+              - loki_query_range
+            toolset_configs:
+              observability/logs:
+                # The server's own token, as for the Kubernetes API. At the
+                # default ("header") the toolset would send whatever arrives
+                # in Authorization.
+                auth_mode: kubeconfig
+                # The LokiStack gateway, fixed to the application tenant:
+                # infrastructure and audit logs cannot be asked for.
+                loki_url: https://logging-loki-gateway-http.openshift-logging.svc.cluster.local:8080/api/logs/v1/application
             # Belt and braces: the roles below grant no Secret access, and
             # the server refuses the kind even if a later role would.
             denied_resources:
@@ -99,6 +126,21 @@ spec:
                   - apiGroups: ["metrics.k8s.io"]
                     resources: ["pods"]
                     verbs: ["get", "list"]
+              # Stored logs: the LokiStack gateway answers label questions
+              # only for namespaces the account can see as projects, and a
+              # project is visible to whoever may get its namespace.
+              - name: stored-logs
+                namespace: agent-office
+                rules:
+                  - apiGroups: [""]
+                    resources: ["namespaces"]
+                    verbs: ["get"]
+              - name: stored-logs
+                namespace: deanpeterson-agent-workspace
+                rules:
+                  - apiGroups: [""]
+                    resources: ["namespaces"]
+                    verbs: ["get"]
             extraRoleBindings:
               - name: pod-logs
                 namespace: agent-office
@@ -108,6 +150,29 @@ spec:
                 namespace: deanpeterson-agent-workspace
                 roleRef:
                   name: pod-logs
+              - name: stored-logs
+                namespace: agent-office
+                roleRef:
+                  name: stored-logs
+              - name: stored-logs
+                namespace: deanpeterson-agent-workspace
+                roleRef:
+                  name: stored-logs
+              # Red Hat's role for reading application logs in Loki, bound
+              # per namespace: the LokiStack gateway checks it for every
+              # namespace a query names.
+              - name: application-logs
+                namespace: agent-office
+                roleRef:
+                  kind: ClusterRole
+                  name: cluster-logging-application-view
+                  external: true
+              - name: application-logs
+                namespace: deanpeterson-agent-workspace
+                roleRef:
+                  kind: ClusterRole
+                  name: cluster-logging-application-view
+                  external: true
     - repoURL: https://github.com/enterprisewebservice/agent-office.git
       targetRevision: main
       path: cluster/observability-mcp

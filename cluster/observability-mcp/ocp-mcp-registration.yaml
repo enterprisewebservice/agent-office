@@ -1,6 +1,12 @@
 # Registers Red Hat's OpenShift MCP server with the gateway broker: its tools
 # appear to governed callers as ocp_pods_list_in_namespace, ocp_pods_get,
-# ocp_pods_log, ocp_pods_top and ocp_events_list. No credentialRef: the
+# ocp_pods_log, ocp_pods_top, ocp_events_list and, for the logs Loki keeps,
+# ocp_loki_label_names, ocp_loki_label_values and ocp_loki_query_range.
+# A Loki query must name the namespace, and one stored record is about 3 KB
+# of JSON around a short message. This form returns the messages only:
+#   {kubernetes_namespace_name="agent-office"} | json message
+#     | line_format "{{.message}}" | drop message
+# No credentialRef: the
 # broker discovers the tools straight at the Service, not through the route,
 # and this server takes no credential from a request (cluster_auth_mode =
 # "kubeconfig"), so a discovery credential would be sent for nothing.
@@ -13,7 +19,7 @@ metadata:
     app.kubernetes.io/component: registration
     app.kubernetes.io/managed-by: agent-office-gitops
   annotations:
-    agentoffice.ai/description: "Read-only: pods, pod logs (current and previous container) and events in the agents' namespaces"
+    agentoffice.ai/description: "Read-only: pods, pod logs (current and previous container), events and the logs Loki keeps, in the agents' namespaces"
 spec:
   path: /mcp
   prefix: ocp_
