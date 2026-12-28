@@ -53,14 +53,36 @@ spec:
             - instrumentation_scope.name != "openclaw" and attributes["gen_ai.operation.name"] == nil
           spanevent:
             - 'true'
-      # ... and of those only facts: who, when, which tool, worked or not. No free text,
-      # so nothing a person wrote can get there, whatever a later exporter adds.
-      transform/facts-only:
+      # ... and of those the facts: who, when, which tool, worked or not. Since 27 Dec 2026
+      # also what was said, from a gateway that is told to send it (AgentGateway
+      # spec.telemetry.captureContent): a model call's messages, a tool call's arguments and
+      # result, and a turn's prompt and final answer where the gateway puts them on the run
+      # itself (OpenClaw from 2026.10), under their OpenTelemetry names (the last seven in
+      # the list). A model call carries its messages twice; the second copy is dropped first.
+      # Everything else stays behind, the gateway's own copies and the tool definitions among
+      # them, so a later exporter adds nothing here by itself. The checker cuts the words
+      # down and keeps them for the agents' owner only; of a help desk it keeps the question
+      # and the answer.
+      transform/facts-and-words:
         error_mode: propagate
         trace_statements:
           - keep_keys(resource.attributes, ["service.name"])
-          - keep_keys(span.attributes, ["openclaw.agent", "gen_ai.agent.id", "gen_ai.agent.name", "gen_ai.operation.name", "gen_ai.tool.name", "openclaw.toolName", "openclaw.outcome", "openclaw.deniedReason", "openclaw.failureKind", "openclaw.trigger", "openclaw.channel", "faas.trigger", "error.type"])
+          - delete_key(span.attributes, "input.value") where span.attributes["gen_ai.input.messages"] != nil
+          - delete_key(span.attributes, "output.value") where span.attributes["gen_ai.output.messages"] != nil
+          - keep_keys(span.attributes, ["openclaw.agent", "gen_ai.agent.id", "gen_ai.agent.name", "gen_ai.operation.name", "gen_ai.tool.name", "openclaw.toolName", "openclaw.outcome", "openclaw.deniedReason", "openclaw.failureKind", "openclaw.trigger", "openclaw.channel", "faas.trigger", "error.type", "gen_ai.input.messages", "gen_ai.output.messages", "gen_ai.tool.call.id", "gen_ai.tool.call.arguments", "gen_ai.tool.call.result", "input.value", "output.value"])
           - set(span.status.message, "")
+      # Words are large (a gateway sends up to 128 KiB an attribute) and the checker takes
+      # 8 MB a request, so they go there a few spans at a time.
+      batch/words:
+        send_batch_size: 8
+        send_batch_max_size: 8
+        timeout: 1s
+      # The shared trace store gets no words, whichever gateway sends them: everybody who can
+      # sign in reads it. This takes out every name a gateway writes words under.
+      transform/no-words:
+        error_mode: propagate
+        trace_statements:
+          - delete_matching_keys(span.attributes, "^(openclaw[.]content[.].*|gen_ai[.](input|output)[.]messages|gen_ai[.]system_instructions|gen_ai[.]tool[.]definitions|gen_ai[.]tool[.]call[.](arguments|result)|(input|output)[.](value|mime_type))$") where instrumentation_scope.name == "openclaw"
     exporters:
       otlp/tempo:
         endpoint: tempo-tempo-gateway.observability.svc.cluster.local:4317
@@ -82,9 +104,9 @@ spec:
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [memory_limiter, filter/shared-store, batch]
+          processors: [memory_limiter, filter/shared-store, transform/no-words, batch]
           exporters: [otlp/tempo]
         traces/agents:
           receivers: [otlp]
-          processors: [memory_limiter, filter/agents-only, transform/facts-only, batch]
+          processors: [memory_limiter, filter/agents-only, transform/facts-and-words, batch/words]
           exporters: [otlp_http/checker]
