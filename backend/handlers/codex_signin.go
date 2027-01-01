@@ -358,7 +358,7 @@ func (h *CodexHandler) testAfterSignIn(gateway, agent, id string, first bool) {
 	th := TurnHealth{CheckedAt: t0.UTC().Format(time.RFC3339), Agent: agent}
 	out, err := h.execInGateway(context.Background(), gateway, 150*time.Second, "sh", "-c", agentTurnSh, "signin-test", agent, turnProbeMessage)
 	if err != nil {
-		th.Error = err.Error()
+		_, th.Error = failedTurn(out, err.Error())
 	} else {
 		_, th.OK, th.Error = parseTurnOutput(out)
 	}

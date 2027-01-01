@@ -66,6 +66,22 @@ func recordTurn(gateway string, t TurnHealth) {
 	turnStore.m[gateway] = t
 }
 
+// forgetTurnsExcept drops the results of gateways that are gone or paused, so
+// an old failure does not keep its alert alive.
+func forgetTurnsExcept(gateways []gatewayInfo) {
+	here := map[string]bool{}
+	for _, g := range gateways {
+		here[g.name] = true
+	}
+	turnStore.Lock()
+	defer turnStore.Unlock()
+	for name := range turnStore.m {
+		if !here[name] {
+			delete(turnStore.m, name)
+		}
+	}
+}
+
 func lastTurn(gateway string) *TurnHealth {
 	turnStore.Lock()
 	defer turnStore.Unlock()
@@ -116,6 +132,17 @@ func parseTurnOutput(out string) (agent string, ok bool, errText string) {
 	return agent, false, firstMeaningfulLine(lines)
 }
 
+// failedTurn reads a turn whose command ended with an error. The CLI says why
+// on its standard output ("... 401: Encountered invalidated oauth token ...");
+// `plain` is what is left to say when it printed nothing.
+func failedTurn(stdout, plain string) (agent, errText string) {
+	agent, _, errText = parseTurnOutput(stdout)
+	if errText == "" || errText == noTurnOutput {
+		errText = plain
+	}
+	return agent, errText
+}
+
 // firstMeaningfulLine is the first line that is not blank or a bracketed
 // runtime notice ("[state-migrations] ..."), whitespace-collapsed and capped.
 func firstMeaningfulLine(lines []string) string {
@@ -130,8 +157,10 @@ func firstMeaningfulLine(lines []string) string {
 		}
 		return l
 	}
-	return "no output from openclaw agent"
+	return noTurnOutput
 }
+
+const noTurnOutput = "no output from openclaw agent"
 
 // probeGatewayTurn runs one test turn inside a running pod of the gateway.
 func (h *CodexHandler) probeGatewayTurn(ctx context.Context, gateway string) TurnHealth {
@@ -178,7 +207,7 @@ func (h *CodexHandler) probeGatewayTurn(ctx context.Context, gateway string) Tur
 	}
 	var stdout, stderr bytes.Buffer
 	if err := exec.StreamWithContext(execCtx, remotecommand.StreamOptions{Stdout: &stdout, Stderr: &stderr}); err != nil {
-		th.Error = fmt.Sprintf("exec in %s: %v (%s)", podName, err, firstMeaningfulLine(strings.Split(stderr.String(), "\n")))
+		th.Agent, th.Error = failedTurn(stdout.String(), fmt.Sprintf("exec in %s: %v (%s)", podName, err, firstMeaningfulLine(strings.Split(stderr.String(), "\n"))))
 		return done()
 	}
 	agent, ok, errText := parseTurnOutput(stdout.String())
@@ -193,6 +222,7 @@ func (h *CodexHandler) runTurnProbes(ctx context.Context) {
 		log.Printf("codex turn probe: gateway discovery failed: %v", err)
 		return
 	}
+	forgetTurnsExcept(gateways)
 	for _, gw := range gateways {
 		if gw.secret == "" {
 			continue // not a Codex gateway

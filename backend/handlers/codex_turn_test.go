@@ -55,3 +55,40 @@ func TestTurnMetrics(t *testing.T) {
 		}
 	}
 }
+
+// A failed turn ends the CLI with an error, and its own words are on the
+// standard output: the card and the alert need those, not "exit code 1".
+func TestFailedTurnKeepsTheReason(t *testing.T) {
+	out := "agent=practice-scout\n[state] warming up\nFailoverError: HTTP 401: Encountered invalidated oauth token for user, failing request\n"
+	agent, reason := failedTurn(out, "exec in pod: command terminated with exit code 1 ()")
+	if agent != "practice-scout" || reason != "FailoverError: HTTP 401: Encountered invalidated oauth token for user, failing request" {
+		t.Fatalf("got %q %q", agent, reason)
+	}
+	if _, reason := failedTurn("", "exec in pod: timed out"); reason != "exec in pod: timed out" {
+		t.Fatalf("silent turn: %q", reason)
+	}
+}
+
+// A paused or deleted gateway must not keep an old failure, or its alert would
+// go on for good.
+func TestForgetTurnsExcept(t *testing.T) {
+	turnStore.Lock()
+	saved := turnStore.m
+	turnStore.m = map[string]TurnHealth{}
+	turnStore.Unlock()
+	defer func() { turnStore.Lock(); turnStore.m = saved; turnStore.Unlock() }()
+
+	recordTurn("here", TurnHealth{Error: "x"})
+	recordTurn("paused", TurnHealth{Error: "y"})
+	forgetTurnsExcept([]gatewayInfo{{name: "here"}})
+	if lastTurn("here") == nil || lastTurn("paused") != nil {
+		t.Fatalf("left: %+v", turnStore.m)
+	}
+}
+
+func TestPaused(t *testing.T) {
+	zero, one := int32(0), int32(1)
+	if !paused(&zero) || paused(&one) || paused(nil) {
+		t.Fatal("only zero copies means paused")
+	}
+}

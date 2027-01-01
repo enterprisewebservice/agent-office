@@ -854,6 +854,9 @@ func (h *CodexHandler) discoverGateways(ctx context.Context) ([]gatewayInfo, err
 	}
 	var out []gatewayInfo
 	for _, d := range deps.Items {
+		if paused(d.Spec.Replicas) {
+			continue
+		}
 		gw := gatewayInfo{name: d.Name}
 		for _, v := range d.Spec.Template.Spec.Volumes {
 			if v.Name == codexAuthVolumeName && v.Secret != nil {
@@ -867,6 +870,13 @@ func (h *CodexHandler) discoverGateways(ctx context.Context) ([]gatewayInfo, err
 		}
 	}
 	return out, nil
+}
+
+// paused: the gateway was stopped on purpose (AgentGateway spec.suspend keeps
+// its Deployment at zero). It has no sign-in to watch, no daily test turn and
+// no alert until it runs again.
+func paused(replicas *int32) bool {
+	return replicas != nil && *replicas == 0
 }
 
 // agentProbeJS runs inside the gateway pod via pods/exec. It reads each
