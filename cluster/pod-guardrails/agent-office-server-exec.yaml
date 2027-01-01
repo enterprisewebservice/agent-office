@@ -1,0 +1,35 @@
+# The agent-office server runs commands inside the agent gateways: how are your
+# sign-ins, answer a test question, start a new sign-in. Rights in a Role can
+# only say "any pod of the project", and that project also holds tool servers
+# with keys of their own. This policy lets the server's commands into the
+# container the gateways run in, and nowhere else.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-office-server-exec
+  labels:
+    app.kubernetes.io/part-of: pod-guardrails
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CONNECT"]
+        resources: ["pods/exec", "pods/attach", "pods/portforward"]
+  matchConditions:
+    - name: only-the-agent-office-server
+      expression: request.userInfo.username == "system:serviceaccount:agent-office:agent-office"
+  validations:
+    - expression: request.subResource == "exec" && has(object.container) && object.container == "openclaw"
+      message: "The agent-office server may run commands in the agent gateways only."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-office-server-exec
+  labels:
+    app.kubernetes.io/part-of: pod-guardrails
+spec:
+  policyName: agent-office-server-exec
+  validationActions: [Deny]

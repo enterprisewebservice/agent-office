@@ -15,64 +15,50 @@ metadata:
     app.kubernetes.io/name: agent-office
     app.kubernetes.io/part-of: agent-office
 ---
+# What the agent-office server may do, and only in this project (1 Jan 2027).
+#
+# Developer Hub uses it for one thing: the sign-ins of the agent gateways. For
+# that it looks at the gateways, asks inside a gateway's pod how its sign-ins
+# are, runs the daily test question there, and starts a new sign-in. The
+# admission policy agent-office-server-exec (cluster/pod-guardrails) lets its
+# commands into the gateways' own container only.
+#
+# It reads no Secret. The old Agent Office pages behind the same server could
+# also hire, delete and chat with agents; they have no address any more, and
+# those buttons need rights that are gone.
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: Role
 metadata:
   name: agent-office
+  namespace: agent-office
   labels:
     app.kubernetes.io/name: agent-office
     app.kubernetes.io/part-of: agent-office
 rules:
-  # Core resources — full CRUD
-  - apiGroups: [""]
-    resources:
-      - pods
-      - pods/exec
-      - services
-      - configmaps
-      - secrets
-      - persistentvolumeclaims
-      - namespaces
-      - events
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # Deployments — full CRUD
-  - apiGroups: ["apps"]
-    resources:
-      - deployments
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # AgentWorkstation CRD — full CRUD
   - apiGroups: ["agentoffice.ai"]
-    resources:
-      - agentworkstations
-      - agentworkstations/status
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # SmallModelRouter — read-only (discover available routers)
-  - apiGroups: ["ai.redhat.com"]
-    resources:
-      - smallmodelrouters
+    resources: ["agentworkstations"]
     verbs: ["get", "list", "watch"]
-  # OpenShift Routes — full CRUD
-  - apiGroups: ["route.openshift.io"]
-    resources:
-      - routes
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # Argo CD applications/projects — manage per-agent GitOps lifecycle
-  - apiGroups: ["argoproj.io"]
-    resources:
-      - applications
-      - appprojects
-    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
+kind: RoleBinding
 metadata:
   name: agent-office
+  namespace: agent-office
   labels:
     app.kubernetes.io/name: agent-office
     app.kubernetes.io/part-of: agent-office
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
+  kind: Role
   name: agent-office
 subjects:
   - kind: ServiceAccount

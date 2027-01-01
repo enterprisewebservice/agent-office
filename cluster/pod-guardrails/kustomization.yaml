@@ -18,6 +18,8 @@ resources:
   # security locks that hold for every identity, and the matching policy in Advanced Cluster Security
   - security-admission-policies.yaml
   - acs-blocking-policies.yaml
+  # the agent-office server's commands stay in the agent gateways
+  - agent-office-server-exec.yaml
   # the permission the Cluster Observability Operator's own lock asks of OpenShift AI
   - openshift-ai-dashboard-permission.yaml
   # the Pipelines pruner, declared with the operator's default values

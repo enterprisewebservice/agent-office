@@ -114,3 +114,19 @@ func deref(b *bool) string {
 	}
 	return fmt.Sprint(*b)
 }
+
+// An entry the server may not open is judged by the test turns alone: never
+// "missing", never refresh-probed.
+func TestUnreadSignInFollowsTurns(t *testing.T) {
+	c := unreadSignIn("gw-codex-credentials")
+	if !credentialHealthy(c) {
+		t.Fatalf("no test yet: %s", credentialProblem(c))
+	}
+	c.TurnsOK, c.TurnProblem = ptr(false), "gw: HTTP 401"
+	if credentialHealthy(c) || !strings.Contains(credentialProblem(c), "HTTP 401") {
+		t.Fatalf("failed test: healthy=%v problem=%q", credentialHealthy(c), credentialProblem(c))
+	}
+	if gate, force := credentialGate(c, lineageCensus{holders: map[string]int{}, complete: true}, time.Now().Add(-time.Hour), true, true); gate.safe || force {
+		t.Fatal("an unread sign-in would be refresh-probed")
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/remotecommand"
@@ -594,10 +595,22 @@ func humanSince(ts string) string {
 
 // ─── credential (secret + refresh probe) ────────────────────────────────
 
+// unreadSignIn stands for a sign-in entry this server may not open, which is
+// every one since 1 Jan 2027 (manifests/rbac). The entry is only the seed of a
+// gateway's sign-in, so nothing is lost: the gateway's daily test turn says
+// whether the sign-in works. Without the entry there is no refresh probe
+// either, which could not save the token it spends.
+func unreadSignIn(secretName string) CredentialHealth {
+	return CredentialHealth{Secret: secretName, SecretExists: true, SyncedFromVault: true, RefreshSkipReason: vaultSyncedSkip}
+}
+
 func (h *CodexHandler) credentialHealth(ctx context.Context, secretName string, force bool, census lineageCensus) CredentialHealth {
 	ch := CredentialHealth{Secret: secretName}
 
 	secret, err := h.clients.Clientset.CoreV1().Secrets(h.namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if apierrors.IsForbidden(err) {
+		return unreadSignIn(secretName)
+	}
 	if err != nil {
 		return ch
 	}
