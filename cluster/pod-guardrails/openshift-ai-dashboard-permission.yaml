@@ -1,0 +1,41 @@
+# OpenShift AI may write its own monitoring dashboards.
+#
+# Since 1.5.7 the Cluster Observability Operator ships an admission policy
+# (authorize-cr-writes.observability.openshift.io). It refuses every write to
+# Perses dashboards, their data sources and its own ServiceMonitors unless the
+# writer also holds a matching permission in the group
+# authorization.observability.openshift.io. OpenShift AI does not ship that
+# permission (seen with 3.4.6 and 3.5.7; the Red Hat field manual names
+# RHAI-156909 for 3.6.0). Without it the dashboard and Models-as-a-Service stay
+# "not ready", and from 3.5 on model serving as well.
+#
+# Source: rh-aiservices-bu/CAI-Field-Manual-MaaS,
+# manifests/04-rhoai-config/coo-write-authorization.yaml.
+#
+# This only opens that extra gate. What OpenShift AI may really write is still
+# decided by its own roles. Remove this file once OpenShift AI ships the
+# permission itself.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rhoai-coo-write-authorization
+rules:
+  - apiGroups: ["authorization.observability.openshift.io"]
+    resources: ["*"]
+    verbs: ["create", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rhoai-coo-write-authorization
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rhoai-coo-write-authorization
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:redhat-ods-operator
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:redhat-ods-applications
