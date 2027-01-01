@@ -174,6 +174,9 @@ type GatewayHealth struct {
 	// Turn is the gateway's last daily test turn (codex_turn.go): the only
 	// signal that OpenAI still honours the token, not just that one exists.
 	Turn *TurnHealth `json:"turn,omitempty"`
+	// SignIn is set when the gateway keeps its own sign-ins (codex_signin.go):
+	// Re-authenticate then runs in the gateway, not through Vault.
+	SignIn *GatewaySignIn `json:"signIn,omitempty"`
 }
 
 type AgentAuthHealth struct {
@@ -188,6 +191,9 @@ type AgentAuthHealth struct {
 	// never leaves it). Matching a credential's lineage is what makes a
 	// live refresh unsafe; differing from it is lineage drift.
 	Lineages []string `json:"lineages,omitempty"`
+	// Inherited: the agent has no sign-in of its own and reads the gateway's
+	// shared one (OpenClaw 2026.9.5 and later).
+	Inherited bool `json:"inherited,omitempty"`
 }
 
 type DeskHealth struct {
@@ -209,6 +215,7 @@ type refreshProbeResult struct {
 
 type agentProbeResult struct {
 	agents    []AgentAuthHealth
+	signIn    *GatewaySignIn
 	err       string
 	checkedAt time.Time
 }
@@ -268,6 +275,7 @@ func (h *CodexHandler) GetAuthHealth(w http.ResponseWriter, r *http.Request) {
 
 			probe := h.probeGatewayAgents(ctx, gw.name)
 			gh.ProbeError = probe.err
+			gh.SignIn = probe.signIn
 			gh.Agents = h.orderAgents(gw.name, probe.agents)
 			for _, a := range gh.Agents {
 				if a.ProfilePresent {
@@ -864,21 +872,44 @@ func (h *CodexHandler) discoverGateways(ctx context.Context) ([]gatewayInfo, err
 // agentProbeJS runs inside the gateway pod via pods/exec. It reads each
 // agent's openclaw auth_profile_store/auth_profile_state (read-only) and
 // reports profile PRESENCE and usage metadata — never token material.
+//
+// From OpenClaw 2026.9.5 sign-ins live in two places: a shared store in
+// state/openclaw.sqlite, and the agent's own store, which wins when it has one.
+// The roster is then the keyed map agents.entries; folders of other agents are
+// leftovers of the upgrade and are not reported.
 const agentProbeJS = `
 const fs=require('fs');
 const crypto=require('crypto');
 const {DatabaseSync}=require('node:sqlite');
 const fp=t=>crypto.createHash('sha256').update(String(t)).digest('hex').slice(0,12);
-const base='/home/node/.openclaw/agents';
+const home='/home/node/.openclaw';
+const base=home+'/agents';
 const out=[];
 let dirs=[];
 try{dirs=fs.readdirSync(base);}catch(e){console.log(JSON.stringify({error:'agents dir: '+e.message,agents:[]}));process.exit(0);}
+let shared=null;
+let roster=null;
+try{
+  const file=home+'/state/openclaw.sqlite';
+  if(fs.existsSync(file)){
+    const db=new DatabaseSync(file,{readOnly:true});
+    const get=k=>{const r=db.prepare('select value_json from config_machine_state where state_key=?').get(k);return r?JSON.parse(r.value_json||'{}'):null;};
+    const st=get('authProfiles.store');
+    if(st){shared={profiles:st.profiles||{},usage:(get('authProfiles.state')||{}).usageStats||{}};}
+    db.close();
+  }
+}catch(e){}
+if(shared){
+  try{const e=(JSON.parse(fs.readFileSync(home+'/openclaw.json','utf8')).agents||{}).entries;if(e&&typeof e==='object'&&!Array.isArray(e)){roster=Object.keys(e);}}catch(e){}
+  if(!roster||!roster.length){shared=null;roster=null;}else{dirs=roster;}
+}
 for(const name of dirs){
   const file=base+'/'+name+'/agent/openclaw-agent.sqlite';
-  if(!fs.existsSync(file)){continue;}
+  if(!fs.existsSync(file)&&!shared){continue;}
   const a={name:name,profilePresent:false,errorCount:0};
   try{
-    const db=new DatabaseSync(file,{readOnly:true});
+    const db=fs.existsSync(file)?new DatabaseSync(file,{readOnly:true}):null;
+    const openai=p=>Object.keys(p).filter(k=>p[k]&&p[k].provider==='openai');
     let profs={};
     try{
       for(const row of db.prepare('select store_json from auth_profile_store').all()){
@@ -886,7 +917,8 @@ for(const name of dirs){
         for(const k of Object.keys(p)){profs[k]=p[k];}
       }
     }catch(e){}
-    const ids=Object.keys(profs).filter(k=>profs[k]&&profs[k].provider==='openai');
+    if(shared&&!openai(profs).length&&openai(shared.profiles).length){profs=shared.profiles;a.inherited=true;}
+    const ids=openai(profs);
     a.profilePresent=ids.length>0;
     // Refresh-token LINEAGE, never the token: the sha256[:12] the backend
     // compares against the credential secret's own fingerprint to decide
@@ -897,19 +929,20 @@ for(const name of dirs){
     let exp=null;
     for(const id of ids){const e=profs[id].expires;if(typeof e==='number'&&(exp===null||e<exp)){exp=e;}}
     if(exp!==null){a.profileExpiresAt=new Date(exp).toISOString();}
-    try{
-      for(const row of db.prepare('select state_json from auth_profile_state').all()){
-        const st=JSON.parse(row.state_json||'{}');const us=st.usageStats||{};
-        let last=null;
-        for(const id of ids){const u=us[id];if(u){if(typeof u.lastUsed==='number'&&(last===null||u.lastUsed>last)){last=u.lastUsed;}a.errorCount+=(u.errorCount||0);}}
-        if(last!==null){a.lastUsed=new Date(last).toISOString();}
-      }
-    }catch(e){}
-    db.close();
+    const usage=us=>{
+      let last=null;
+      for(const id of ids){const u=us[id];if(u){if(typeof u.lastUsed==='number'&&(last===null||u.lastUsed>last)){last=u.lastUsed;}a.errorCount+=(u.errorCount||0);}}
+      if(last!==null){a.lastUsed=new Date(last).toISOString();}
+    };
+    if(a.inherited){usage(shared.usage);}
+    else{try{
+      for(const row of db.prepare('select state_json from auth_profile_state').all()){usage(JSON.parse(row.state_json||'{}').usageStats||{});}
+    }catch(e){}}
+    if(db){db.close();}
   }catch(e){a.error=String(e.message||e);}
   out.push(a);
 }
-console.log(JSON.stringify({agents:out}));
+console.log(JSON.stringify({agents:out,signIn:shared?{ownStore:true,agents:roster}:undefined}));
 `
 
 func (h *CodexHandler) probeGatewayAgents(ctx context.Context, gateway string) agentProbeResult {
@@ -979,6 +1012,7 @@ func (h *CodexHandler) doProbeGatewayAgents(ctx context.Context, gateway string)
 	var parsed struct {
 		Error  string            `json:"error"`
 		Agents []AgentAuthHealth `json:"agents"`
+		SignIn *GatewaySignIn    `json:"signIn"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
 		res.err = fmt.Sprintf("parsing probe output: %v (%s)", err, firstLine(stdout.String()))
@@ -986,6 +1020,7 @@ func (h *CodexHandler) doProbeGatewayAgents(ctx context.Context, gateway string)
 	}
 	res.err = parsed.Error
 	res.agents = parsed.Agents
+	res.signIn = parsed.SignIn
 	return res
 }
 

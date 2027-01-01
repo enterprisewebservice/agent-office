@@ -100,6 +100,12 @@ func main() {
 	// direct use.
 	mux.HandleFunc("GET /codex-auth/status", codexHandler.GetAuthHealth)
 	mux.HandleFunc("GET /api/codex/health", codexHandler.GetAuthHealth)
+	// Re-authenticate for gateways that keep their own sign-ins
+	// (codex_signin.go). Reached through Dev Hub's proxy, which asks for a
+	// signed-in user; the NetworkPolicy agent-office-server keeps every other
+	// caller out.
+	mux.HandleFunc("POST /codex-auth/gateways/{gateway}/signin", codexHandler.StartGatewaySignIn)
+	mux.HandleFunc("GET /codex-auth/gateways/{gateway}/signin/{id}", codexHandler.GatewaySignInState)
 
 	// OpenAI voice output
 	mux.HandleFunc("POST /api/tts", ttsHandler.Synthesize)

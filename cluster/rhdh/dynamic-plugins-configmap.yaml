@@ -167,10 +167,13 @@ data:
     # Both open a shared dialog that runs the device-code OAuth flow
     # IN THE BROWSER (server-side calls from cluster IPs are CF-blocked
     # by OpenAI) and posts the resulting tokens to the codex:reauth
-    # backend action for KV v2 CAS-write to Vault.
+    # backend action for KV v2 CAS-write to Vault. A gateway that keeps
+    # its own sign-ins (OpenClaw 2026.9.5 and later) no longer reads
+    # them from there: for it the dialog starts the gateway's own
+    # sign-in through the proxy entry below and shows its code.
     #
     # Image is built by .tekton/codex-reauth-ui-on-push.yaml.
-    - package: "oci://quay-quay-quay-test.apps.salamander.aimlworkbench.com/deanpeterson/agent-office-codex-reauth-ui:v0.0.8!agent-office-backstage-plugin-codex-reauth-ui"
+    - package: "oci://quay-quay-quay-test.apps.salamander.aimlworkbench.com/deanpeterson/agent-office-codex-reauth-ui:v0.0.9!agent-office-backstage-plugin-codex-reauth-ui"
       disabled: false
       pluginConfig:
         # Proxy entry so the codex-reauth-ui frontend (running in
@@ -192,9 +195,9 @@ data:
             /agent-office:
               target: http://agent-office.agent-office.svc.cluster.local:8080
               changeOrigin: true
-              # No headers passed through — backend endpoint is
-              # in-cluster only, no auth needed (the data is metadata,
-              # not secrets).
+              # The proxy lets signed-in users through only. The server
+              # itself has no sign-in, so the NetworkPolicy
+              # agent-office-server admits nobody but Developer Hub.
         dynamicPlugins:
           frontend:
             agent-office-backstage-plugin-codex-reauth-ui:

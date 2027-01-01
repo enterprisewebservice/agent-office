@@ -34,6 +34,13 @@
  * auth.openai.com from cluster DC IPs hit a Cloudflare managed
  * challenge ("Just a moment..."). From a real browser with
  * residential IP + cookies, CF lets the same requests through.
+ *
+ * Gateways that keep their own sign-ins (`signInAgents` is set;
+ * OpenClaw 2026.9.5 and later) no longer read what this flow puts
+ * into Vault. For them the dialog asks the agent-office server to
+ * start the gateway's own sign-in and only shows the code. One code
+ * per agent, one after another; each is done when its agent has
+ * answered a test turn.
  */
 import React from 'react';
 import {
@@ -57,6 +64,7 @@ import {
   discoveryApiRef,
   fetchApiRef,
 } from '@backstage/core-plugin-api';
+import { gatewaySignInState, startGatewaySignIn } from './status';
 
 // From codex-rs/login/src/auth/manager.rs:928
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
@@ -83,10 +91,21 @@ type Phase =
       kind: 'awaiting-authorization';
       userCode: string;
       verificationUrl: string;
+      step?: Step;
     }
   | { kind: 'writing-vault' }
+  | { kind: 'testing'; step: Step }
   | { kind: 'done'; vaultVersion: number }
+  | { kind: 'signed-in'; agents: string[] }
   | { kind: 'error'; message: string };
+
+// One agent of a gateway that keeps its own sign-ins.
+type Step = { agent: string; number: number; of: number };
+
+const GATEWAY_POLL_MS = 4000;
+// The gateway gives up after 15 minutes; a little longer here, so its own
+// explanation reaches the dialog.
+const GATEWAY_MAX_WAIT_MS = 17 * 60 * 1000;
 
 export interface CodexReauthDialogProps {
   open: boolean;
@@ -96,6 +115,11 @@ export interface CodexReauthDialogProps {
    * agent-office/codex/<gateway>). Omitted: the old shared sign-in.
    */
   gateway?: string;
+  /**
+   * Set for a gateway that keeps its own sign-ins: the agents to sign in, in
+   * this order. The sign-in then runs in the gateway, not through Vault.
+   */
+  signInAgents?: string[];
 }
 
 interface UserCodeResp {
@@ -133,9 +157,47 @@ export const CodexReauthDialog = (props: CodexReauthDialogProps) => {
     }
     let cancelled = false;
 
+    // The gateway's own sign-in, agent by agent.
+    const signInAtGateway = async (gateway: string, agents: string[]) => {
+      const apis = { discovery, fetchApi };
+      for (let i = 0; i < agents.length; i++) {
+        const step = { agent: agents[i], number: i + 1, of: agents.length };
+        setPhase({ kind: 'starting' });
+        const start = await startGatewaySignIn(apis, gateway, agents[i]);
+        if (cancelled) return;
+        setPhase({
+          kind: 'awaiting-authorization',
+          userCode: start.userCode,
+          verificationUrl: start.verificationUrl,
+          step,
+        });
+        const began = Date.now();
+        for (;;) {
+          await new Promise(r => setTimeout(r, GATEWAY_POLL_MS));
+          if (cancelled) return;
+          const now = await gatewaySignInState(apis, gateway, start);
+          if (cancelled) return;
+          if (now.state === 'done') break;
+          if (now.state === 'failed') {
+            throw new Error(now.message ?? 'The sign-in failed.');
+          }
+          if (now.state === 'testing') setPhase({ kind: 'testing', step });
+          if (Date.now() - began > GATEWAY_MAX_WAIT_MS) {
+            throw new Error('Timed out waiting for the gateway.');
+          }
+        }
+      }
+      setPhase({ kind: 'signed-in', agents });
+    };
+
     (async () => {
       try {
         setPhase({ kind: 'starting' });
+
+        if (props.gateway && props.signInAgents?.length) {
+          await signInAtGateway(props.gateway, props.signInAgents);
+          return;
+        }
 
         // 1. Get user_code + device_auth_id.
         const uc = await requestUserCode();
@@ -185,6 +247,9 @@ export const CodexReauthDialog = (props: CodexReauthDialogProps) => {
     return () => {
       cancelled = true;
     };
+    // signInAgents comes with the gateway and is a new array on every status
+    // fetch; a refresh behind the open dialog must not start over.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.open, discovery, fetchApi, props.gateway]);
 
   return (
@@ -197,7 +262,11 @@ export const CodexReauthDialog = (props: CodexReauthDialogProps) => {
       <DialogContent>{renderBody(phase)}</DialogContent>
       <DialogActions>
         <Button onClick={props.onClose}>
-          {phase.kind === 'done' || phase.kind === 'error' ? 'Close' : 'Cancel'}
+          {phase.kind === 'done' ||
+          phase.kind === 'signed-in' ||
+          phase.kind === 'error'
+            ? 'Close'
+            : 'Cancel'}
         </Button>
       </DialogActions>
     </Dialog>
@@ -218,6 +287,18 @@ function renderBody(phase: Phase) {
     case 'awaiting-authorization':
       return (
         <Box>
+          {phase.step && phase.step.of > 1 && (
+            <Box mb={2}>
+              <Typography>
+                Sign-in {phase.step.number} of {phase.step.of}:{' '}
+                <strong>{phase.step.agent}</strong>
+              </Typography>
+              <Typography variant="body2" color="textSecondary">
+                This gateway keeps one sign-in per agent, so each agent needs
+                its own code.
+              </Typography>
+            </Box>
+          )}
           <Typography variant="body2" color="textSecondary">
             Step 1 — Open in a new tab:
           </Typography>
@@ -254,6 +335,28 @@ function renderBody(phase: Phase) {
         <Box>
           <Typography>Writing new auth.json to Vault…</Typography>
           <LinearProgress />
+        </Box>
+      );
+
+    case 'testing':
+      return (
+        <Box>
+          <Typography>
+            Signed in. Asking {phase.step.agent} for a test answer…
+          </Typography>
+          <LinearProgress />
+        </Box>
+      );
+
+    case 'signed-in':
+      return (
+        <Box display="flex" alignItems="center">
+          <CheckCircleIcon style={{ color: 'green', marginRight: 8 }} />
+          <Typography>
+            {phase.agents.join(' and ')}{' '}
+            {phase.agents.length === 1 ? 'is' : 'are'} signed in and answered a
+            test question.
+          </Typography>
         </Box>
       );
 

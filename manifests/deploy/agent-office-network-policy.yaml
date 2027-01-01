@@ -1,0 +1,40 @@
+# The agent-office server has no sign-in of its own: it relies on its callers.
+# Only Developer Hub talks to it (the proxy entry /agent-office in
+# cluster/rhdh/dynamic-plugins-configmap.yaml, which asks for a signed-in
+# user), and the cluster's monitoring reads its metrics port. Nothing else in
+# the cluster gets through, and it has no Route.
+#
+# To open its pages, go through the API server with your own login:
+#   oc -n agent-office port-forward deploy/agent-office-server 8080
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-office-server
+  namespace: agent-office
+  labels:
+    app.kubernetes.io/name: agent-office-server
+    app.kubernetes.io/part-of: agent-office
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-office-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rhdh-test
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: developer-hub
+      ports:
+        - port: 8080
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-user-workload-monitoring
+      ports:
+        - port: 9090
+          protocol: TCP

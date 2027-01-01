@@ -63,6 +63,18 @@ export interface AgentAuthHealth {
   error?: string;
   /** Fingerprints of the refresh tokens this agent's openai profiles hold. */
   lineages?: string[];
+  /** No sign-in of its own: reads the gateway's shared one. */
+  inherited?: boolean;
+}
+
+/**
+ * Set when a gateway keeps its own sign-ins (OpenClaw 2026.9.5 and later).
+ * Re-authenticate then runs inside the gateway, once per agent, because such
+ * a gateway no longer reads what arrives through Vault.
+ */
+export interface GatewaySignIn {
+  ownStore: boolean;
+  agents: string[];
 }
 
 export interface DeskHealth {
@@ -92,6 +104,7 @@ export interface GatewayHealth {
   desk?: DeskHealth;
   lastActivity?: string;
   turn?: TurnHealth;
+  signIn?: GatewaySignIn;
 }
 
 export interface CodexAuthHealth {
@@ -121,6 +134,69 @@ export async function fetchAuthHealth(
   );
   if (!resp.ok) return null;
   return (await resp.json()) as CodexAuthHealth;
+}
+
+interface PluginApis {
+  discovery: { getBaseUrl(pluginId: string): Promise<string> };
+  fetchApi: { fetch(input: any, init?: any): Promise<Response> };
+}
+
+/** The one-time code a gateway got from OpenAI for one of its agents. */
+export interface SignInStart {
+  id: string;
+  agent: string;
+  userCode: string;
+  verificationUrl: string;
+}
+
+/** waiting = code not entered yet; testing = saved, the agent is answering. */
+export interface SignInState {
+  state: 'waiting' | 'testing' | 'done' | 'failed';
+  message?: string;
+  turn?: TurnHealth;
+}
+
+async function gatewaySignIn<T>(
+  { discovery, fetchApi }: PluginApis,
+  gateway: string,
+  rest: string,
+  init?: any,
+): Promise<T> {
+  const base = await discovery.getBaseUrl('proxy');
+  const resp = await fetchApi.fetch(
+    `${base}/agent-office/codex-auth/gateways/${encodeURIComponent(gateway)}/signin${rest}`,
+    init,
+  );
+  const body = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(body?.error ?? `The server answered ${resp.status}.`);
+  }
+  return body as T;
+}
+
+/** Starts a sign-in inside the gateway and returns the code to show. */
+export function startGatewaySignIn(
+  apis: PluginApis,
+  gateway: string,
+  agent: string,
+): Promise<SignInStart> {
+  return gatewaySignIn<SignInStart>(apis, gateway, '', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agent }),
+  });
+}
+
+export function gatewaySignInState(
+  apis: PluginApis,
+  gateway: string,
+  start: SignInStart,
+): Promise<SignInState> {
+  return gatewaySignIn<SignInState>(
+    apis,
+    gateway,
+    `/${encodeURIComponent(start.id)}?agent=${encodeURIComponent(start.agent)}`,
+  );
 }
 
 /** "in 9d 22h" / "3h ago" / "just now" — coarse on purpose. */

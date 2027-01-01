@@ -100,8 +100,11 @@ export const CodexAuthCard = () => {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   // The gateway being re-authenticated; undefined = the old shared sign-in.
   const [dialogGateway, setDialogGateway] = React.useState<string>();
-  const openReauth = (gateway?: string) => {
+  // Its agents, when that gateway keeps its own sign-ins.
+  const [dialogAgents, setDialogAgents] = React.useState<string[]>();
+  const openReauth = (gateway?: string, agents?: string[]) => {
     setDialogGateway(gateway);
+    setDialogAgents(agents);
     setDialogOpen(true);
   };
   const [probing, setProbing] = React.useState(false);
@@ -221,9 +224,11 @@ export const CodexAuthCard = () => {
       <CodexReauthDialog
         open={dialogOpen}
         gateway={dialogGateway}
+        signInAgents={dialogAgents}
         onClose={() => {
           setDialogOpen(false);
           setDialogGateway(undefined);
+          setDialogAgents(undefined);
           void fetchStatus();
         }}
       />
@@ -401,13 +406,19 @@ function usesSharedSignIn(health: { credentials?: CredentialHealth[] }) {
 // A gateway's own sign-in: <gateway>-codex-credentials, synced by ESO from
 // Vault agent-office/codex/<gateway>, the key the dialog writes.
 function hasOwnSignIn(g: GatewayHealth): boolean {
-  return g.secret === `${g.name}-codex-credentials`;
+  return keepsSignIns(g) || g.secret === `${g.name}-codex-credentials`;
+}
+
+// OpenClaw 2026.9.5 and later: the gateway keeps its sign-ins itself, and
+// Re-authenticate runs there instead of through Vault.
+function keepsSignIns(g: GatewayHealth): boolean {
+  return Boolean(g.signIn?.ownStore && g.signIn.agents.length > 0);
 }
 
 function renderGateways(
   gateways: GatewayHealth[],
   credentials: CredentialHealth[] = [],
-  onReauth?: (gateway: string) => void,
+  onReauth?: (gateway: string, agents?: string[]) => void,
 ) {
   const anyMissing = gateways.some(
     g => g.agentsWithProfile < g.agents.length && g.agents.length > 0,
@@ -446,7 +457,12 @@ function renderGateways(
                   size="small"
                   variant="outlined"
                   color={g.turn && !g.turn.ok ? 'secondary' : 'default'}
-                  onClick={() => onReauth(g.name)}
+                  onClick={() =>
+                    onReauth(
+                      g.name,
+                      keepsSignIns(g) ? g.signIn?.agents : undefined,
+                    )
+                  }
                 >
                   Re-authenticate
                 </Button>
@@ -477,6 +493,13 @@ function renderGateways(
                 ? `answered ${relativeTime(g.turn.checkedAt)} in ${g.turn.seconds.toFixed(1)}s${g.turn.agent ? ` (${g.turn.agent})` : ''}`
                 : `FAILED ${relativeTime(g.turn.checkedAt)}${g.turn.agent ? ` (${g.turn.agent})` : ''}: ${g.turn.error ?? 'no answer'}`}
             </Typography>
+            {keepsSignIns(g) && (
+              <Typography variant="caption" color="textSecondary">
+                Keeps its own sign-ins, one per agent (
+                {g.signIn?.agents.join(', ')}); Re-authenticate runs in the
+                gateway.
+              </Typography>
+            )}
             {g.probeError && (
               <Typography variant="caption" color="textSecondary">
                 probe: {g.probeError}

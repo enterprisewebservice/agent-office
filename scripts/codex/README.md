@@ -49,3 +49,9 @@ The daily test turn fails and emails (CodexGatewayTurnFailing). In Dev Hub,
 open an agent's **Codex Subscription Auth** card and press **Re-authenticate**
 on that gateway's row. The sign-in runs in your browser and writes only that
 gateway's Vault key; the gateway picks it up within about two minutes.
+
+A gateway on OpenClaw 2026.9.5 or later keeps its sign-ins itself and never
+reads what arrives through Vault. The same button handles it: the sign-in runs
+in the gateway (`backend/handlers/codex_signin.go`), one code per agent, no
+restart, and counts as done once the agent has answered a test question. Such a
+sign-in lives on the gateway's volume only, so a rebuilt volume needs a new one.
