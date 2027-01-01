@@ -1,0 +1,42 @@
+# Security alarms on core platform metrics. Each one goes out by email
+# (alertmanager-main.yaml, route security_alarm="true"), so the list stays
+# short: before adding a rule, run its expression over the last two weeks and
+# keep it only if it would have been silent on ordinary days.
+apiVersion: monitoring.openshift.io/v1
+kind: AlertingRule
+metadata:
+  name: security-alarms
+  namespace: openshift-monitoring
+spec:
+  groups:
+    - name: security-alarms
+      rules:
+        - alert: WrongPasswordsAtSignIn
+          expr: >-
+            (sum(increase(openshift_auth_basic_password_count_result{result!="success"}[10m])) or vector(0))
+            + (sum(increase(openshift_auth_form_password_count_result{result!="success"}[10m])) or vector(0)) >= 5
+          labels:
+            severity: critical
+            security_alarm: "true"
+          annotations:
+            summary: "Several wrong passwords at OpenShift's sign-in"
+            description: >-
+              Five or more wrong passwords within ten minutes.
+              If that was you mistyping, there is nothing to do. If not, someone
+              is guessing passwords: look at the newest entries in the sign-in
+              record (oc adm node-logs --role=master --path=oauth-server/audit.log)
+              and check that no unknown sign-in was accepted.
+        - alert: UnknownMachineAsksToJoin
+          expr: max(mapi_current_pending_csr) > 0
+          for: 2m
+          labels:
+            severity: critical
+            security_alarm: "true"
+          annotations:
+            summary: "A machine certificate request is waiting for approval"
+            description: >-
+              The cluster's own machines are approved by themselves within
+              seconds. A request that waits means a new machine wants to join,
+              or someone poses as one. Do not approve it unless you are adding a
+              machine right now. Look with: oc get csr. Reject with:
+              oc adm certificate deny NAME

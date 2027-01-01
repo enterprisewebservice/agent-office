@@ -18,6 +18,11 @@
 # which has no receiver: still visible in the console (Observe > Alerting), never
 # emailed. The PlatformOps and Critical routes and receivers were removed.
 #
+# Security alarms (2026-12-31): anything labelled security_alarm="true" is
+# emailed, one mail per alarm and at most one a day while it lasts. The list is
+# kept short on purpose (security-alerting-rules.yaml): an alarm belongs there
+# only if two weeks of past data show no false ones.
+#
 # Sender (since 2026-10-22): Google Workspace's SMTP relay, from
 # alerts@enterprisewebservice.com, authenticated as admin@enterprisewebservice.com.
 # Alerts used to go out through Resend as hello@runtab.io, where they were three
@@ -65,6 +70,12 @@ stringData:
         email_configs:
           - to: admin@enterprisewebservice.com
             send_resolved: true
+      - name: Security
+        email_configs:
+          - to: admin@enterprisewebservice.com
+            send_resolved: false
+            headers:
+              subject: 'SECURITY salamander: {{ .CommonAnnotations.summary }}'
     route:
       group_by: [namespace]
       group_interval: 5m
@@ -74,5 +85,10 @@ stringData:
       routes:
         - matchers: ["alertname = Watchdog"]
           receiver: Watchdog
+        - matchers: ['security_alarm = "true"']
+          receiver: Security
+          group_by: [alertname]
+          group_wait: 10s
+          repeat_interval: 24h
         - matchers: ["namespace = claude-code-agent"]
           receiver: RuntabOps

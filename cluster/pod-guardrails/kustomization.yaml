@@ -5,6 +5,7 @@ resources:
   - cluster-monitoring-config.yaml
   - alertmanager-main.yaml
   - alerting-rules.yaml
+  - security-alerting-rules.yaml
   # layer 2: caps
   - resourcequotas.yaml
   - project-request.yaml
