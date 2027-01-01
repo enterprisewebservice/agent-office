@@ -15,5 +15,8 @@ resources:
   - control-plane-pin-policy.yaml
   # admission policy: the MCP gateway's caller-key fields are written by the platform only
   - mcp-caller-key-policy.yaml
+  # security locks that hold for every identity, and the matching policy in Advanced Cluster Security
+  - security-admission-policies.yaml
+  - acs-blocking-policies.yaml
   # the Pipelines pruner, declared with the operator's default values
   - tektonconfig-pruner.yaml

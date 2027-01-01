@@ -40,3 +40,21 @@ spec:
               or someone poses as one. Do not approve it unless you are adding a
               machine right now. Look with: oc get csr. Reject with:
               oc adm certificate deny NAME
+        - alert: SecurityLockRefused
+          # The counter only appears with the first refusal, so increase() would
+          # miss it: compare with ten minutes ago and take a missing value as 0.
+          expr: >-
+            (sum by (policy) (apiserver_validating_admission_policy_check_total{policy=~"security-.*", enforcement_action="deny"})
+            - (sum by (policy) (apiserver_validating_admission_policy_check_total{policy=~"security-.*", enforcement_action="deny"} offset 10m)
+            or sum by (policy) (apiserver_validating_admission_policy_check_total{policy=~"security-.*", enforcement_action="deny"}) * 0)) > 0
+            and on () count(up{job="apiserver"} offset 10m) > 0
+          labels:
+            severity: critical
+            security_alarm: "true"
+          annotations:
+            summary: "A security lock refused something ({{ $labels.policy }})"
+            description: >-
+              Something was asked for that nobody here should ask for. It was
+              refused and nothing was started. Find out which login asked:
+              oc adm node-logs --role=master --path=kube-apiserver/audit.log,
+              lines with validation.policy.admission.k8s.io. Then revoke that login.

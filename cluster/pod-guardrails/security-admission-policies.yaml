@@ -1,0 +1,125 @@
+# Security locks in the API server itself (Kubernetes ValidatingAdmissionPolicy,
+# CEL). Advanced Cluster Security can refuse a program too, but it lets through
+# what the platform's own operators ask for and everything in openshift-*
+# projects. These rules have no such exception: they hold for every identity.
+#
+# Every refusal is counted in apiserver_validating_admission_policy_check_total
+# and sends one email (security-alerting-rules.yaml, policy name security-*).
+#
+# failurePolicy is Ignore, like the other rules here: a rule that errors must
+# never be the reason an ordinary program cannot start.
+---
+# The login that new machines use may ask for a certificate and nothing else.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: security-new-machine-login
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["*/*"]
+  matchConditions:
+    - name: new-machine-login
+      expression: request.userInfo.username == 'system:serviceaccount:openshift-machine-config-operator:node-bootstrapper'
+  validations:
+    - expression: request.resource.group in ['certificates.k8s.io', 'authorization.k8s.io', 'authentication.k8s.io']
+      message: The login for new machines may only ask for a machine certificate.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: security-new-machine-login
+spec:
+  policyName: security-new-machine-login
+  validationActions: ["Deny", "Audit"]
+---
+# Evaluation jobs run containers chosen by whoever asks for them and can mount
+# the secrets of their project (CVE-2026-134857). Nobody here uses them, so the
+# job and its program are both refused, whoever asks.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: security-no-evaluation-jobs
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["trustyai.opendatahub.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE"]
+        resources: ["lmevaljobs"]
+  validations:
+    - expression: "false"
+      message: Evaluation jobs are switched off in this cluster.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: security-no-evaluation-jobs
+spec:
+  policyName: security-no-evaluation-jobs
+  validationActions: ["Deny", "Audit"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: security-no-evaluation-programs
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, !(has(c.image) && c.image.contains('ta-lmes')))
+        && (!has(object.spec.initContainers) ||
+          object.spec.initContainers.all(c, !(has(c.image) && c.image.contains('ta-lmes'))))
+      message: Programs built on the evaluation images are switched off in this cluster.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: security-no-evaluation-programs
+spec:
+  policyName: security-no-evaluation-programs
+  validationActions: ["Deny", "Audit"]
+---
+# These two projects only hold cluster settings and their secrets. OpenShift
+# never runs a program there.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: security-settings-projects-stay-empty
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: settings-projects
+      expression: request.namespace in ['openshift-config', 'openshift-config-managed']
+  validations:
+    - expression: "false"
+      message: No program may run in a project that only holds cluster settings.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: security-settings-projects-stay-empty
+spec:
+  policyName: security-settings-projects-stay-empty
+  validationActions: ["Deny", "Audit"]

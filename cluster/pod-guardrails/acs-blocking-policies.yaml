@@ -1,0 +1,37 @@
+# Advanced Cluster Security policy, kept as code: its config controller loads
+# SecurityPolicy resources from the stackrox namespace. Its admission controller
+# lets through what the platform's own operators ask for, so the lock that holds
+# for everyone is security-admission-policies.yaml. This one adds a violation
+# and an email (notifier "Email admin") wherever Advanced Cluster Security sees
+# such a program.
+apiVersion: config.stackrox.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: block-evaluation-jobs
+  namespace: stackrox
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  policyName: Block evaluation jobs
+  description: Refuses every program that is built on the TrustyAI evaluation images.
+  rationale: An evaluation job runs containers chosen by whoever asks for it and can mount the secrets of its project. Nobody here uses them (CVE-2026-134857).
+  remediation: Nothing was started. Find out who asked for it (oc get lmevaljobs -A) and revoke that login.
+  categories:
+    - Kubernetes
+  severity: CRITICAL_SEVERITY
+  lifecycleStages:
+    - DEPLOY
+  eventSource: NOT_APPLICABLE
+  enforcementActions:
+    - FAIL_DEPLOYMENT_CREATE_ENFORCEMENT
+    - FAIL_DEPLOYMENT_UPDATE_ENFORCEMENT
+    - SCALE_TO_ZERO_ENFORCEMENT
+  policySections:
+    - sectionName: Evaluation image
+      policyGroups:
+        - fieldName: Image Remote
+          booleanOperator: OR
+          values:
+            - value: .*ta-lmes.*
+  notifiers:
+    - 8e3dd8ec-cbf6-4fb0-a0a8-41291f0ec90e
