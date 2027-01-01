@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What `openclaw models auth login --device-code` (2026.10.33) prints.
@@ -166,6 +167,50 @@ config({agents:{entries:{help:{},community:{},fresh:{}}}});`)
 	for _, a := range []AgentAuthHealth{community, fresh} {
 		if !a.ProfilePresent || !a.Inherited || a.Lineages[0] != lineageFingerprint("old") || a.ErrorCount != 3 || a.Error != "" {
 			t.Errorf("shared sign-in: %+v", a)
+		}
+	}
+}
+
+// Pressed again after one of two agents went through, the button asks for the
+// other one only.
+func TestStillToSignIn(t *testing.T) {
+	now := time.Now()
+	own := &GatewaySignIn{OwnStore: true, Agents: []string{"site", "chat"}}
+	set := func(m map[string]time.Time) { signInOK.Lock(); signInOK.m = m; signInOK.Unlock() }
+	defer set(map[string]time.Time{})
+	for _, c := range []struct {
+		name string
+		ok   map[string]time.Time
+		want string
+	}{
+		{"nobody yet", nil, "site,chat"},
+		{"first went through", map[string]time.Time{"g/site": now.Add(-time.Minute)}, "chat"},
+		{"another gateway's agent", map[string]time.Time{"x/site": now}, "site,chat"},
+		{"long ago", map[string]time.Time{"g/site": now.Add(-time.Hour)}, "site,chat"},
+		{"both just now", map[string]time.Time{"g/site": now, "g/chat": now}, "site,chat"},
+	} {
+		if c.ok == nil {
+			c.ok = map[string]time.Time{}
+		}
+		set(c.ok)
+		if got := stillToSignIn("g", own, now); !got.OwnStore || strings.Join(got.Agents, ",") != c.want {
+			t.Errorf("%s: %+v, want %s", c.name, got, c.want)
+		}
+	}
+	if stillToSignIn("g", nil, now) != nil {
+		t.Error("a gateway fed through Vault got a list")
+	}
+	if strings.Join(own.Agents, ",") != "site,chat" {
+		t.Error("the gateway's own list was changed")
+	}
+}
+
+// Every test is a conversation of its own: a fixed one ends up in the archive
+// of newer OpenClaw versions, which then refuse the test.
+func TestTurnsDoNotReuseAConversation(t *testing.T) {
+	for name, sh := range map[string]string{"daily": turnProbeSh, "after sign-in": agentTurnSh} {
+		if !strings.Contains(sh, `--session-id "platform-healthcheck-$(date -u +%Y%m%d%H%M%S)"`) {
+			t.Errorf("%s: %s", name, sh)
 		}
 	}
 }

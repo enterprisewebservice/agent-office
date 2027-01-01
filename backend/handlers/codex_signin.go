@@ -39,10 +39,42 @@ import (
 // gateway with two agents takes two codes, one per agent.
 
 // GatewaySignIn says that a gateway keeps its own sign-ins, and for which
-// agents one can be renewed. Absent for gateways fed through Vault.
+// agents the button should ask. Absent for gateways fed through Vault.
 type GatewaySignIn struct {
 	OwnStore bool     `json:"ownStore"`
 	Agents   []string `json:"agents"`
+}
+
+// signInFresh is how long an agent that was signed in and then answered is
+// left out when the button is pressed again.
+const signInFresh = 30 * time.Minute
+
+// signInOK remembers when an agent ("gateway/agent") was last signed in and
+// answered.
+var signInOK = struct {
+	sync.Mutex
+	m map[string]time.Time
+}{m: map[string]time.Time{}}
+
+// stillToSignIn is the list for the button: when a gateway's first agent went
+// through and its second did not, pressing again asks for the second only.
+// With every agent fresh, or none, it is the whole list.
+func stillToSignIn(gateway string, own *GatewaySignIn, now time.Time) *GatewaySignIn {
+	if own == nil {
+		return nil
+	}
+	signInOK.Lock()
+	defer signInOK.Unlock()
+	var left []string
+	for _, a := range own.Agents {
+		if at, ok := signInOK.m[gateway+"/"+a]; !ok || now.Sub(at) > signInFresh {
+			left = append(left, a)
+		}
+	}
+	if len(left) == 0 {
+		left = own.Agents
+	}
+	return &GatewaySignIn{OwnStore: own.OwnStore, Agents: left}
 }
 
 // SignInStart is what the browser needs to show: the one-time code.
@@ -84,7 +116,7 @@ if [ -f "$d/exit" ]; then echo "state=ended $(cat "$d/exit")"; else echo state=w
 cat "$d/out"`
 
 // agentTurnSh gives agent $1 one test turn with message $2, like turnProbeSh.
-const agentTurnSh = `printf 'agent=%s\n' "$1"; openclaw agent --agent "$1" --session-id platform-healthcheck-daily --message "$2" --json 2>&1`
+const agentTurnSh = `printf 'agent=%s\n' "$1"; openclaw agent --agent "$1" --session-id "platform-healthcheck-$(date -u +%Y%m%d%H%M%S)" --message "$2" --json 2>&1`
 
 var (
 	signInIDRE   = regexp.MustCompile(`^signin-[A-Za-z0-9]{10}$`)
@@ -365,6 +397,11 @@ func (h *CodexHandler) testAfterSignIn(gateway, agent, id string, first bool) {
 	th.Seconds = float64(time.Since(t0).Milliseconds()) / 1000
 	log.Printf("codex sign-in %s/%s: test turn ok=%v in %.1fs %s", gateway, agent, th.OK, th.Seconds, th.Error)
 
+	if th.OK {
+		signInOK.Lock()
+		signInOK.m[gateway+"/"+agent] = time.Now()
+		signInOK.Unlock()
+	}
 	if first {
 		recordTurn(gateway, th)
 	}

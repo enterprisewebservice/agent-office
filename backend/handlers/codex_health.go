@@ -275,7 +275,7 @@ func (h *CodexHandler) GetAuthHealth(w http.ResponseWriter, r *http.Request) {
 
 			probe := h.probeGatewayAgents(ctx, gw.name)
 			gh.ProbeError = probe.err
-			gh.SignIn = probe.signIn
+			gh.SignIn = stillToSignIn(gw.name, probe.signIn, time.Now())
 			gh.Agents = h.orderAgents(gw.name, probe.agents)
 			for _, a := range gh.Agents {
 				if a.ProfilePresent {
