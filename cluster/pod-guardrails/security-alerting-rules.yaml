@@ -52,9 +52,9 @@ spec:
             severity: critical
             security_alarm: "true"
           annotations:
-            summary: "A security lock refused something ({{ $labels.policy }})"
+            summary: "A security lock refused something"
             description: >-
-              Something was asked for that nobody here should ask for. It was
+              Lock {{ $labels.policy }}: something was asked for that nobody here should ask for. It was
               refused and nothing was started. Find out which login asked:
               oc adm node-logs --role=master --path=kube-apiserver/audit.log,
               lines with validation.policy.admission.k8s.io. Then revoke that login.
