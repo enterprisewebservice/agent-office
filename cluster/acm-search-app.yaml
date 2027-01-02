@@ -1,0 +1,25 @@
+# Settings for the Search part of Advanced Cluster Management.
+# Applied once with: oc apply -f cluster/acm-search-app.yaml
+# Deleting this Application removes the ConfigMap with it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: acm-search
+  namespace: openshift-gitops
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/enterprisewebservice/agent-office.git
+    targetRevision: main
+    path: cluster/acm-search
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: open-cluster-management
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

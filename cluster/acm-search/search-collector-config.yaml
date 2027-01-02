@@ -1,0 +1,15 @@
+# Advanced Cluster Management's search-collector takes every type with the plural
+# name "releases" for a Helm release and crashes on Konflux's Release objects
+# (reconciler.go:396, seen with 2.16.8). Skipping that one type keeps it running.
+# Red Hat's setting for it: Search guide 2.16, section 1.2.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: search-collector-config
+  namespace: open-cluster-management
+data:
+  DeniedResources: |-
+    - apiGroups:
+        - appstudio.redhat.com
+      resources:
+        - releases
