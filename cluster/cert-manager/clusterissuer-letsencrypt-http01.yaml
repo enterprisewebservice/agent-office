@@ -12,4 +12,9 @@ spec:
     - http01:
         ingress:
           ingressClassName: openshift-default
+          # The answer to Let's Encrypt has to be reachable from the internet.
+          ingressTemplate:
+            metadata:
+              labels:
+                exposure: public
 
