@@ -31,4 +31,4 @@ resources:
 # Image Updater rewrites it automatically when a new build lands.
 images:
   - name: quay-quay-quay-test.apps.salamander.aimlworkbench.com/deanpeterson/agent-office-server
-    newTag: on-push-0b00a40973ee5ca4793f2206156e080e55862044
+    newTag: on-push-8d530140feadd1093363b8893cb362678d0afae1
